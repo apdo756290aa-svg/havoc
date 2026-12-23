@@ -6,12 +6,19 @@ var D = Math.PI / 180, TAU = Math.PI * 2;
 var $ = function (id) { return document.getElementById(id); };
 var glHost = $('gl'), video = $('cam'), bgEl = $('bg'), app = $('app');
 var NATIVE = window.Android || null;
+var PERF = { level: 'med' };
+var PERF_CFG = {
+  low:  { w: 640,  h: 480,  pr: 0.75, parts: 0.35, radar: false },
+  med:  { w: 1280, h: 720,  pr: 1.0,  parts: 0.7,  radar: true },
+  high: { w: 1920, h: 1080, pr: 1.5,  parts: 1.0,  radar: true }
+};
+function perf() { return PERF_CFG[PERF.level] || PERF_CFG.med; }
 
 /* ---------------- renderer ---------------- */
 var renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: 'high-performance' });
 renderer.setClearColor(0x000000, 0);
 var DPR = Math.min(window.devicePixelRatio || 1, 2);
-renderer.setPixelRatio(DPR);
+renderer.setPixelRatio(Math.min(DPR, perf().pr));
 glHost.appendChild(renderer.domElement);
 
 var scene = new THREE.Scene();
@@ -113,14 +120,12 @@ var SFX = {
 };
 
 /* ---------------- weapon skins (all original, built from primitives) ---------------- */
-var SKINS = [
-  { id: 'najm',   name: 'نجم',   color: 0x00e5ff },
-  { id: 'rumh',   name: 'رمح',   color: 0xff2fa8 },
-  { id: 'qaws',   name: 'قوس',   color: 0xffc247 },
-  { id: 'matraqa',name: 'مطرقة', color: 0x5cff9a },
-  { id: 'shafra', name: 'شفرة',  color: 0xb46bff },
-  { id: 'qurs',   name: 'قرص',   color: 0xffffff }
+var WEAPONS = [
+  { id: 'pistol', name: 'مسدس',  color: 0x00e5ff, dmg: 30, rate: 0.24, mag: 12, reload: 1.25, auto: false, spread: 0.004 },
+  { id: 'rifle',  name: 'بندقية', color: 0x5cff9a, dmg: 21, rate: 0.105, mag: 30, reload: 1.9, auto: true,  spread: 0.012 },
+  { id: 'sniper', name: 'قناصة', color: 0xff2fa8, dmg: 90, rate: 0.95, mag: 5,  reload: 2.4, auto: false, spread: 0.001 }
 ];
+var SKINS = WEAPONS;
 var gunRoot = new THREE.Group();
 camera.add(gunRoot);
 var gunModels = [], muzzleFlash = null, customGun = null;
@@ -137,75 +142,79 @@ function box(w, h, d, c, x, y, z, rx, ry, rz) {
 function cyl(r1, r2, h, c, seg) {
   return new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg || 8), mat(c));
 }
+var METAL = 0x46525f, DARK = 0x232b36, GRIP = 0x171e27;
 
-function buildSkin(i) {
-  var col = SKINS[i].color, g = new THREE.Group(), body = 0x1b2430;
-  if (i === 0) {                       // NAJM — three-pronged ring emitter
-    var core = cyl(0.012, 0.012, 0.16, body, 8); core.rotation.x = Math.PI / 2; g.add(core);
-    g.add(box(0.028, 0.05, 0.075, body, 0, -0.028, 0.02));
-    for (var k = 0; k < 3; k++) {
-      var a = k * TAU / 3;
-      var pr = box(0.008, 0.008, 0.07, col, Math.cos(a) * 0.032, Math.sin(a) * 0.032, -0.075);
-      pr.rotation.z = a; g.add(pr);
-    }
-    var ring = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.004, 6, 14), mat(col));
-    ring.position.z = -0.07; g.add(ring);
-    g.add(glow(col, 0.14, 0.55)).position.z = -0.08;
-  } else if (i === 1) {                // RUMH — twin-rail lance
-    g.add(box(0.026, 0.036, 0.2, body, 0, 0, 0));
-    g.add(box(0.006, 0.006, 0.19, col, 0.018, 0.02, -0.01));
-    g.add(box(0.006, 0.006, 0.19, col, -0.018, 0.02, -0.01));
-    g.add(box(0.018, 0.05, 0.03, body, 0, -0.038, 0.04));
-    var tip = box(0.01, 0.01, 0.05, col, 0, 0, -0.115); g.add(tip);
-    g.add(glow(col, 0.12, 0.5)).position.z = -0.12;
-  } else if (i === 2) {                // QAWS — curved arc blaster
-    var arc = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.008, 6, 12, Math.PI * 0.9), mat(col));
-    arc.position.set(0, 0.005, -0.04); arc.rotation.y = Math.PI / 2; arc.rotation.z = -Math.PI * 0.45;
-    g.add(arc);
-    g.add(box(0.03, 0.03, 0.11, body, 0, -0.01, 0.01));
-    g.add(box(0.02, 0.055, 0.026, body, 0, -0.04, 0.045));
-    g.add(glow(col, 0.1, 0.45)).position.set(0, 0.02, -0.06);
-  } else if (i === 3) {                // MATRAQA — heavy block cannon
-    g.add(box(0.055, 0.055, 0.15, body, 0, 0, 0));
-    g.add(box(0.07, 0.022, 0.05, col, 0, 0.03, -0.055));
-    g.add(box(0.02, 0.07, 0.03, body, 0, -0.045, 0.04));
-    var mz = cyl(0.026, 0.02, 0.05, 0x2a3745, 8); mz.rotation.x = Math.PI / 2; mz.position.z = -0.09; g.add(mz);
-    g.add(glow(col, 0.15, 0.5)).position.z = -0.1;
-  } else if (i === 4) {                // SHAFRA — slim blade emitter
-    var blade = box(0.008, 0.05, 0.2, body, 0, 0.005, 0); g.add(blade);
-    g.add(box(0.004, 0.014, 0.18, col, 0.006, 0.026, -0.005));
-    g.add(box(0.004, 0.014, 0.18, col, -0.006, 0.026, -0.005));
-    g.add(box(0.02, 0.05, 0.024, body, 0, -0.035, 0.05));
-    g.add(glow(col, 0.11, 0.45)).position.set(0, 0.03, -0.1);
-  } else {                             // QURS — disc emitter
-    var disc = cyl(0.05, 0.05, 0.014, body, 12); disc.rotation.x = Math.PI / 2; disc.position.z = -0.02; g.add(disc);
-    var dr = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.006, 6, 16), mat(col));
-    dr.position.z = -0.02; g.add(dr);
-    g.add(box(0.018, 0.055, 0.024, body, 0, -0.04, 0.03));
-    g.add(glow(col, 0.16, 0.5)).position.z = -0.03;
-  }
+/* pistol: slide, short barrel, grip, trigger guard, sights */
+function buildPistol(col) {
+  var g = new THREE.Group();
+  g.add(box(0.030, 0.030, 0.135, METAL, 0, 0.012, -0.02));
+  g.add(box(0.028, 0.014, 0.128, DARK, 0, -0.008, -0.02));
+  var bar = cyl(0.0065, 0.0065, 0.05, DARK, 8); bar.rotation.x = Math.PI / 2; bar.position.set(0, 0.012, -0.10); g.add(bar);
+  var grip = box(0.026, 0.062, 0.032, GRIP, 0, -0.042, 0.028, 0.22); g.add(grip);
+  g.add(box(0.008, 0.006, 0.02, METAL, 0, -0.012, -0.004));
+  var guard = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0025, 4, 8, Math.PI), mat(METAL));
+  guard.rotation.y = Math.PI / 2; guard.position.set(0, -0.014, -0.005); g.add(guard);
+  g.add(box(0.003, 0.004, 0.006, col, 0, 0.030, -0.075));
+  g.add(box(0.003, 0.004, 0.006, col, 0, 0.030, 0.030));
+  g.add(box(0.002, 0.002, 0.05, col, 0.0155, 0.012, -0.03));
+  g.add(glow(col, 0.05, 0.5)).position.set(0, 0.012, -0.115);
+  return g;
+}
+/* rifle: receiver, long barrel, handguard, magazine, stock, optic rail */
+function buildRifle(col) {
+  var g = new THREE.Group();
+  g.add(box(0.034, 0.036, 0.16, METAL, 0, 0.004, 0.0));
+  g.add(box(0.028, 0.026, 0.11, DARK, 0, 0.002, -0.115));
+  var bar = cyl(0.0062, 0.0062, 0.11, DARK, 8); bar.rotation.x = Math.PI / 2; bar.position.set(0, 0.006, -0.20); g.add(bar);
+  var mag = box(0.024, 0.075, 0.035, GRIP, 0, -0.048, -0.012, -0.18); g.add(mag);
+  g.add(box(0.024, 0.05, 0.03, GRIP, 0, -0.035, 0.05, 0.25));
+  g.add(box(0.030, 0.032, 0.085, METAL, 0, 0.004, 0.10));
+  g.add(box(0.020, 0.014, 0.04, DARK, 0, 0.026, -0.02));
+  g.add(box(0.003, 0.003, 0.10, col, 0.018, 0.012, -0.10));
+  g.add(box(0.003, 0.003, 0.10, col, -0.018, 0.012, -0.10));
+  g.add(glow(col, 0.055, 0.5)).position.set(0, 0.006, -0.255);
+  return g;
+}
+/* sniper: long barrel, big scope, cheek rest, bipod */
+function buildSniper(col) {
+  var g = new THREE.Group();
+  g.add(box(0.030, 0.032, 0.20, METAL, 0, 0.0, 0.02));
+  var bar = cyl(0.0055, 0.0055, 0.20, DARK, 8); bar.rotation.x = Math.PI / 2; bar.position.set(0, 0.004, -0.20); g.add(bar);
+  var brake = cyl(0.010, 0.010, 0.03, METAL, 8); brake.rotation.x = Math.PI / 2; brake.position.set(0, 0.004, -0.31); g.add(brake);
+  var scope = cyl(0.0135, 0.0135, 0.10, DARK, 10); scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.036, -0.02); g.add(scope);
+  var lens = cyl(0.012, 0.012, 0.004, col, 10); lens.rotation.x = Math.PI / 2; lens.position.set(0, 0.036, -0.072); g.add(lens);
+  g.add(box(0.006, 0.014, 0.02, METAL, 0, 0.024, -0.05));
+  g.add(box(0.006, 0.014, 0.02, METAL, 0, 0.024, 0.02));
+  g.add(box(0.024, 0.058, 0.032, GRIP, 0, -0.046, 0.05, 0.22));
+  g.add(box(0.028, 0.030, 0.10, METAL, 0, -0.004, 0.15));
+  g.add(box(0.004, 0.004, 0.09, col, 0.014, 0.004, -0.16));
+  g.add(box(0.003, 0.030, 0.003, DARK, 0.012, -0.020, -0.24, 0, 0, 0.5));
+  g.add(box(0.003, 0.030, 0.003, DARK, -0.012, -0.020, -0.24, 0, 0, -0.5));
+  g.add(glow(col, 0.07, 0.5)).position.set(0, 0.004, -0.325);
   return g;
 }
 
-for (var si = 0; si < SKINS.length; si++) {
-  var m = buildSkin(si);
-  m.visible = si === 0;
-  gunRoot.add(m);
-  gunModels.push(m);
+for (var si = 0; si < WEAPONS.length; si++) {
+  var w = WEAPONS[si], gm;
+  if (w.id === 'pistol') gm = buildPistol(w.color);
+  else if (w.id === 'rifle') gm = buildRifle(w.color);
+  else gm = buildSniper(w.color);
+  gm.visible = si === 0;
+  gunRoot.add(gm);
+  gunModels.push(gm);
 }
-muzzleFlash = glow(0xffffff, 0.2, 0);
+muzzleFlash = glow(0xffffff, 0.035, 0);
 muzzleFlash.position.z = -0.12;
 gunRoot.add(muzzleFlash);
 
 function layoutGun() {
-  // keep the view-model anchored to the lower-right corner at any aspect
   var halfH = Math.tan(camera.fov * D / 2);
   var z = -0.42, az = -z;
-  var x = halfH * az * camera.aspect * 0.52;
-  var y = -halfH * az * 0.60;
+  var x = halfH * az * camera.aspect * 0.50;
+  var y = -halfH * az * 0.54;
   gunRoot.position.set(x, y, z);
-  gunRoot.rotation.set(0, -0.14, 0);
-  gunRoot.scale.setScalar(0.46);
+  gunRoot.rotation.set(0.04, 0.16, 0.04);
+  gunRoot.scale.setScalar(0.56);
 }
 
 /* custom uploaded weapon image as a billboard */
@@ -237,17 +246,26 @@ function startFeed() {
     return;
   }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { noCam('المتصفح مش بيسمح بالكاميرا'); return; }
-  navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
-  }).then(function (st) {
-    video.srcObject = st;
-    video.play().catch(function () {});
-    camOK = true;
-    bgEl.classList.remove('on');
-  }).catch(function (e) {
-    noCam('مفيش إذن كاميرا — العب بالخلفية العادية');
-  });
+  var C = perf();
+  var tries = [
+    { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: C.w }, height: { ideal: C.h }, frameRate: { ideal: 30 } } },
+    { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: Math.round(C.w * 0.75) }, height: { ideal: Math.round(C.h * 0.75) } } },
+    { audio: false, video: { facingMode: { ideal: 'environment' } } }
+  ];
+  function attempt(i) {
+    if (i >= tries.length) { noCam('مفيش إذن كاميرا — العب بالخلفية العادية'); return; }
+    navigator.mediaDevices.getUserMedia(tries[i]).then(function (st) {
+      video.srcObject = st;
+      video.play().catch(function () {});
+      camOK = true;
+      bgEl.classList.remove('on');
+      var tr = st.getVideoTracks && st.getVideoTracks()[0];
+      if (tr && tr.applyConstraints) {
+        tr.applyConstraints({ width: { ideal: C.w }, height: { ideal: C.h } }).catch(function () {});
+      }
+    }).catch(function () { attempt(i + 1); });
+  }
+  attempt(0);
 }
 function noCam(msg) {
   camOK = false;
@@ -295,6 +313,7 @@ function pollOrientation() {
 var S = {
   mode: 'menu', hp: 100, maxhp: 100, score: 0, wave: 0, kills: 0, shots: 0, hits: 0,
   energy: 100, shieldT: 0, shieldCd: 0, skin: 0, fireCd: 0, recoil: 0, t: 0,
+  mag: 12, reloadT: 0,
   sinceHit: 99, shake: 0, spawnLeft: 0, spawnT: 0, waveT: 0, waveState: 'idle'
 };
 
@@ -339,8 +358,9 @@ function removeEnemy(en) {
 }
 
 /* ---------------- particles / tracers ---------------- */
-var partGeo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+var partGeo = new THREE.BoxGeometry(0.055, 0.055, 0.055);
 function burst(pos, color, n) {
+  n = Math.max(2, Math.round(n * perf().parts));
   for (var i = 0; i < n; i++) {
     var m = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({ color: color, transparent: true }));
     m.position.copy(pos);
@@ -374,7 +394,8 @@ var el = {
   hud: $('hud'), hpTxt: $('hpTxt'), hpFill: $('hpFill'), scoreTxt: $('scoreTxt'),
   waveTxt: $('waveTxt'), energyFill: $('energyFill'), wname: $('wname'), banner: $('banner'),
   feed: $('feed'), dmg: $('dmg'), warn: $('warn'), hit: $('hit'), cross: $('cross'),
-  radar: $('radar'), fire: $('fire'), shield: $('shield'), skinbtn: $('skinbtn')
+  radar: $('radar'), fire: $('fire'), shield: $('shield'), skinbtn: $('skinbtn'),
+  ammo: $('ammo'), energyWrap: $('energyWrap')
 };
 var lastHud = { hp: -1, score: -1, wave: -1, en: -1 };
 function hudUpdate() {
@@ -386,8 +407,20 @@ function hudUpdate() {
   }
   if (S.score !== lastHud.score) { lastHud.score = S.score; el.scoreTxt.textContent = S.score; }
   if (S.wave !== lastHud.wave) { lastHud.wave = S.wave; el.waveTxt.textContent = S.wave; }
-  var en = Math.round(S.energy);
-  if (en !== lastHud.en) { lastHud.en = en; el.energyFill.style.width = en + '%'; }
+  var W = WEAPONS[S.skin] || WEAPONS[0];
+  var en = S.reloadT > 0 ? -1 : S.mag;
+  if (en !== lastHud.en) {
+    lastHud.en = en;
+    if (S.reloadT > 0) {
+      el.energyFill.style.width = '0%';
+      el.ammo.textContent = 'تعبئة';
+      el.ammo.className = 'reload';
+    } else {
+      el.energyFill.style.width = Math.round(S.mag / W.mag * 100) + '%';
+      el.ammo.textContent = S.mag + '/' + W.mag;
+      el.ammo.className = S.mag <= Math.max(1, W.mag * 0.25) ? 'low' : '';
+    }
+  }
 }
 function banner(text, ms) {
   el.banner.textContent = text; el.banner.classList.add('on');
@@ -443,15 +476,22 @@ function gunTip(out) {
   out.set(0, 0, -0.12); gunRoot.localToWorld(out); return out;
 }
 function fire() {
-  if (S.mode !== 'play' || S.fireCd > 0) return;
-  if (S.energy < 9) { SFX.empty(); S.fireCd = 0.25; return; }
-  S.energy -= 9; S.fireCd = 0.155; S.shots++;
+  if (S.mode !== 'play' || S.fireCd > 0 || S.reloadT > 0) return;
+  var W = WEAPONS[S.skin] || WEAPONS[0];
+  if (S.mag <= 0) { startReload(); return; }
+  S.mag--; S.fireCd = W.rate; S.shots++;
   S.recoil = 1;
   SFX.shoot();
   muzzleFlash.material.opacity = 1;
-  muzzleFlash.scale.setScalar(0.18 + Math.random() * 0.08);
+  muzzleFlash.scale.setScalar(0.03 + Math.random() * 0.015);
+  if (S.pvp) { if (window.PVP) PVP.shoot(); return; }
 
   var dir = camDir().clone();
+  if (W.spread) {
+    dir.x += (Math.random() - 0.5) * W.spread * 2;
+    dir.y += (Math.random() - 0.5) * W.spread * 2;
+    dir.normalize();
+  }
   var from = gunTip(_from).clone();
   var best = null, bestT = 60, hitBolt = null;
   for (var i = 0; i < enemies.length; i++) {
@@ -477,9 +517,15 @@ function fire() {
   if (hitBolt) { killBolt(hitBolt, true); S.hits++; hitmark(false); SFX.hit(); S.score += 15; return; }
   if (best) {
     S.hits++;
-    damageEnemy(best, 34);
+    damageEnemy(best, W.dmg);
     hitmark(false); SFX.hit();
   }
+}
+function startReload() {
+  var W = WEAPONS[S.skin] || WEAPONS[0];
+  if (S.reloadT > 0 || S.mag >= W.mag) return;
+  S.reloadT = W.reload;
+  SFX.empty(); tone(220, 420, 0.12, 'square', 0.08);
 }
 function damageEnemy(en, dmg) {
   en.hp -= dmg;
@@ -501,13 +547,13 @@ function fireBolt(en) {
   var from = polarPos(en.b, en.e, en.d, new V3());
   var m = new THREE.Mesh(boltGeo, new THREE.MeshBasicMaterial({ color: 0xff5a5a }));
   m.position.copy(from);
-  m.add(glow(0xff5a5a, 0.9, 0.9));
+  m.add(glow(0xff5a5a, 0.34, 0.85));
   scene.add(m);
   var dir = from.clone().negate().normalize();
   bolts.push({ mesh: m, v: dir.multiplyScalar(7.5), dmg: en.T.dmg, t: 0 });
 }
 function killBolt(b, byPlayer) {
-  burst(b.mesh.position, 0xff5a5a, 6);
+  burst(b.mesh.position, 0xff5a5a, 4);
   scene.remove(b.mesh);
   b.mesh.traverse(function (o) { if (o.material) o.material.dispose(); });
   var i = bolts.indexOf(b); if (i >= 0) bolts.splice(i, 1);
@@ -524,20 +570,23 @@ function hurt(dmg) {
 }
 
 /* ---------------- waves ---------------- */
-function startGame() {
+function startGame(mode) {
   audioInit();
   enemies.slice().forEach(removeEnemy);
   bolts.slice().forEach(function (b) { scene.remove(b.mesh); });
   bolts.length = 0;
   S.mode = 'play'; S.hp = S.maxhp; S.score = 0; S.wave = 0; S.kills = 0; S.shots = 0; S.hits = 0;
-  S.energy = 100; S.shieldT = 0; S.shieldCd = 0; S.sinceHit = 99; S.shake = 0;
+  S.energy = 100; S.mag = (WEAPONS[S.skin] || WEAPONS[0]).mag; S.reloadT = 0; S.shieldT = 0; S.shieldCd = 0; S.sinceHit = 99; S.shake = 0;
   S.waveState = 'idle'; S.waveT = 0.8;
+  S.pvp = (mode === 'pvp');
   $('menu').classList.remove('on'); $('over').classList.remove('on'); $('paused').classList.remove('on');
   el.hud.classList.add('on');
   el.fire.classList.add('on'); el.shield.classList.add('on'); el.skinbtn.classList.add('on');
   lastHud = { hp: -1, score: -1, wave: -1, en: -1 };
+  if (!S.pvp && window.LOBBY) LOBBY.close();
   banner('استعد', 1200);
   SFX.wave();
+  if (S.pvp && window.PVP) PVP.begin();
 }
 function nextWave() {
   S.wave++;
@@ -560,6 +609,7 @@ function spawnOne() {
 }
 function gameOver() {
   S.mode = 'over';
+  if (window.LOBBY) LOBBY.open();
   SFX.over();
   el.hud.classList.remove('on');
   el.fire.classList.remove('on'); el.shield.classList.remove('on'); el.skinbtn.classList.remove('on');
@@ -613,7 +663,8 @@ bindHold('shield', function () {
   if (S.shieldCd > 0 || S.mode !== 'play') return;
   S.shieldT = 1.6; S.shieldCd = 7; SFX.shield();
 });
-bindHold('skinbtn', function () { pickSkin((S.skin + 1) % SKINS.length); feed(SKINS[S.skin].name); });
+bindHold('skinbtn', function () { pickSkin((S.skin + 1) % WEAPONS.length); feed((WEAPONS[S.skin] || { name: 'سلاحك' }).name); });
+$('energyWrap').addEventListener('pointerdown', function (e) { e.stopPropagation(); startReload(); });
 
 window.addEventListener('keydown', function (e) {
   if (e.code === 'Space') { e.preventDefault(); firing = true; fire(); }
@@ -625,57 +676,54 @@ document.addEventListener('visibilitychange', function () { if (document.hidden)
 
 /* ---------------- skins UI ---------------- */
 var ICONS = [
-  '<svg viewBox="0 0 48 48"><g fill="none" stroke="#00e5ff" stroke-width="3"><circle cx="24" cy="24" r="9"/><path d="M24 15V6M24 33v9M15 24H6M33 24h9"/></g><circle cx="24" cy="24" r="3" fill="#8ff9ff"/></svg>',
-  '<svg viewBox="0 0 48 48"><g stroke="#ff2fa8" stroke-width="3" fill="none"><path d="M14 30l16-16M20 36l16-16"/></g><path d="M34 8l6 6-4 4-6-6z" fill="#ff8fd0"/></svg>',
-  '<svg viewBox="0 0 48 48"><path d="M10 36C10 20 20 10 36 10" stroke="#ffc247" stroke-width="4" fill="none"/><circle cx="34" cy="12" r="3.5" fill="#ffe6a8"/></svg>',
-  '<svg viewBox="0 0 48 48"><rect x="10" y="18" width="26" height="14" rx="3" fill="#1b2430" stroke="#5cff9a" stroke-width="2.5"/><rect x="36" y="21" width="7" height="8" rx="2" fill="#5cff9a"/></svg>',
-  '<svg viewBox="0 0 48 48"><path d="M24 6l5 30-5 6-5-6z" fill="#1b2430" stroke="#b46bff" stroke-width="2.5"/><path d="M24 8v26" stroke="#d9b6ff" stroke-width="2"/></svg>',
-  '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="13" fill="none" stroke="#ffffff" stroke-width="3"/><circle cx="24" cy="24" r="4" fill="#ffffff"/></svg>'
+  '<svg viewBox="0 0 64 40"><g fill="#2c3440"><rect x="14" y="10" width="34" height="9" rx="2"/><rect x="44" y="12" width="10" height="5" rx="1"/></g><rect x="20" y="19" width="9" height="15" rx="2" fill="#121820" transform="rotate(12 24 26)"/><rect x="30" y="19" width="6" height="6" rx="1" fill="#2c3440"/><circle cx="47" cy="14" r="2" fill="#00e5ff"/><rect x="16" y="8" width="6" height="3" rx="1" fill="#00e5ff"/></svg>',
+  '<svg viewBox="0 0 64 40"><g fill="#2c3440"><rect x="8" y="14" width="34" height="8" rx="2"/><rect x="40" y="16" width="18" height="4" rx="1"/><rect x="4" y="15" width="6" height="6" rx="1"/></g><rect x="24" y="22" width="7" height="12" rx="2" fill="#121820" transform="rotate(-10 27 28)"/><rect x="14" y="22" width="6" height="9" rx="1" fill="#121820"/><circle cx="56" cy="18" r="2" fill="#5cff9a"/><rect x="18" y="11" width="10" height="3" rx="1" fill="#5cff9a"/></svg>',
+  '<svg viewBox="0 0 64 40"><g fill="#2c3440"><rect x="6" y="16" width="30" height="7" rx="2"/><rect x="34" y="18" width="24" height="3" rx="1"/></g><rect x="20" y="7" width="18" height="5" rx="2" fill="#171d26"/><circle cx="20" cy="9.5" r="2.6" fill="#ff2fa8"/><rect x="12" y="23" width="7" height="11" rx="2" fill="#121820" transform="rotate(-12 15 28)"/><path d="M40 23l-4 12M46 23l4 12" stroke="#171d26" stroke-width="2"/><circle cx="58" cy="19.5" r="1.6" fill="#ff2fa8"/></svg>'
 ];
 var skinsEl = $('skins'), upInput = null;
 function buildSkinUI() {
   skinsEl.innerHTML = '';
-  for (var i = 0; i < SKINS.length; i++) {
+  for (var i = 0; i < WEAPONS.length; i++) {
     (function (idx) {
       var d = document.createElement('div');
       d.className = 'sk' + (idx === S.skin ? ' sel' : '');
-      d.innerHTML = ICONS[idx] + '<span class="nm">' + SKINS[idx].name + '</span>';
+      d.innerHTML = ICONS[idx] + '<span class="nm">' + WEAPONS[idx].name + '</span>';
       d.addEventListener('click', function () { pickSkin(idx); });
       skinsEl.appendChild(d);
     })(i);
   }
-  var up = document.createElement('div');
-  up.className = 'sk up';
-  up.innerHTML = '<span style="font-size:19px">＋</span><span>سلاحك</span>';
-  up.addEventListener('click', function () { if (upInput) upInput.click(); });
-  skinsEl.appendChild(up);
   var saved = null;
   try { saved = localStorage.getItem('havoc_gun'); } catch (e) {}
+  var up = document.createElement('div');
+  up.className = 'sk up' + (S.skin === 3 ? ' sel' : '');
   if (saved) {
-    var im = document.createElement('img'); im.src = saved;
-    var tile = document.createElement('div');
-    tile.className = 'sk' + (S.skin === 6 ? ' sel' : '');
-    tile.appendChild(im);
-    tile.addEventListener('click', function () { pickSkin(6); });
-    skinsEl.appendChild(tile);
+    up.innerHTML = '<img src="' + saved + '">';
+    up.addEventListener('click', function () { pickSkin(3); });
+  } else {
+    up.innerHTML = '<span style="font-size:19px">＋</span><span>سلاحك</span>';
+    up.addEventListener('click', function () { if (upInput) upInput.click(); });
   }
+  skinsEl.appendChild(up);
 }
 function pickSkin(i) {
-  if (i === 6) {
+  if (i === 3) {
     var saved = null;
     try { saved = localStorage.getItem('havoc_gun'); } catch (e) {}
-    if (!saved) { feed('ارفع صورة سلاحك الأول'); return; }
-    S.skin = 6;
+    if (!saved) { if (upInput) upInput.click(); return; }
+    S.skin = 3;
   } else {
     S.skin = i;
+    S.mag = WEAPONS[i].mag;
+    S.reloadT = 0;
   }
   for (var k = 0; k < gunModels.length; k++) gunModels[k].visible = (S.skin === k);
-  if (customGun) customGun.visible = (S.skin === 6);
-  el.wname.textContent = S.skin === 6 ? 'سلاحك' : SKINS[S.skin].name;
+  if (customGun) customGun.visible = (S.skin === 3);
+  el.wname.textContent = S.skin === 3 ? 'سلاحك' : WEAPONS[S.skin].name;
   try { localStorage.setItem('havoc_skin', String(S.skin)); } catch (e) {}
   var nodes = skinsEl.querySelectorAll('.sk');
   for (var n = 0; n < nodes.length; n++) nodes[n].classList.remove('sel');
   if (nodes[S.skin]) nodes[S.skin].classList.add('sel');
+  lastHud.en = -2;
 }
 function makeUploader() {
   upInput = document.createElement('input');
@@ -696,7 +744,7 @@ function makeUploader() {
         try { localStorage.setItem('havoc_gun', url); } catch (e) {}
         setCustomGun(url);
         buildSkinUI();
-        pickSkin(6);
+        pickSkin(3);
         feed('سلاحك جاهز');
       };
       img.src = rd.result;
@@ -706,11 +754,45 @@ function makeUploader() {
   });
 }
 
+/* ---------------- performance setting ---------------- */
+function applyPerf(level) {
+  if (!PERF_CFG[level]) level = 'med';
+  PERF.level = level;
+  try { localStorage.setItem('havoc_perf', level); } catch (e) {}
+  renderer.setPixelRatio(Math.min(DPR, perf().pr));
+  resize();
+  var btns = document.querySelectorAll('[data-perf]');
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].classList.toggle('sel', btns[i].getAttribute('data-perf') === level);
+  }
+  // restart the camera at the new resolution
+  try {
+    if (video.srcObject) {
+      var st = video.srcObject;
+      st.getTracks().forEach(function (t) { t.stop(); });
+      video.srcObject = null;
+      startFeed();
+    }
+  } catch (e) {}
+  if (NATIVE && NATIVE.buzz) { try { NATIVE.buzz(12); } catch (e) {} }
+}
+(function wirePerf() {
+  var btns = document.querySelectorAll('[data-perf]');
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].addEventListener('click', function (e) {
+      e.stopPropagation();
+      applyPerf(this.getAttribute('data-perf'));
+      feed('الجودة: ' + (PERF_CFG[PERF.level] === PERF_CFG.low ? 'منخفض' : PERF_CFG[PERF.level] === PERF_CFG.high ? 'عالي' : 'متوسط'));
+    });
+  }
+})();
+
 /* ---------------- menu buttons ---------------- */
 $('startBtn').addEventListener('click', function () { audioInit(); startGame(); });
 $('againBtn').addEventListener('click', function () { startGame(); });
 $('menuBtn').addEventListener('click', function () {
   $('over').classList.remove('on'); $('menu').classList.add('on'); S.mode = 'menu';
+  if (window.LOBBY) LOBBY.open();
 });
 $('resumeBtn').addEventListener('click', function () { pauseGame(false); });
 
@@ -775,15 +857,20 @@ function loop(ts) {
     S.shieldCd = Math.max(0, S.shieldCd - dt);
     S.sinceHit += dt;
     if (S.sinceHit > 5 && S.hp < S.maxhp) S.hp = Math.min(S.maxhp, S.hp + 7 * dt);
-    if (firing) fire();
+    if (firing && (WEAPONS[S.skin] || WEAPONS[0]).auto) fire();
+    if (S.reloadT > 0) {
+      S.reloadT -= dt;
+      if (S.reloadT <= 0) { S.reloadT = 0; S.mag = (WEAPONS[S.skin] || WEAPONS[0]).mag; SFX.hit(); }
+    }
 
+    if (S.pvp) { if (window.PVP) PVP.tick(dt); } else {
     updateEnemies(dt);
 
     for (var i = bolts.length - 1; i >= 0; i--) {
       var b = bolts[i];
       b.mesh.position.addScaledVector(b.v, dt);
       b.t += dt;
-      if (b.mesh.position.length() < 0.8) { hurt(b.dmg); killBolt(b); }
+      if (b.mesh.position.length() < 1.3) { hurt(b.dmg); killBolt(b); }
       else if (b.t > 4) killBolt(b);
     }
 
@@ -800,6 +887,7 @@ function loop(ts) {
       S.score += 60 * S.wave;
       feed('الموجة خلصت +' + (60 * S.wave));
       S.waveState = 'idle'; S.waveT = 2.4;
+    }
     }
   }
 
@@ -838,21 +926,19 @@ function loop(ts) {
   if (hitT > 0) { hitT -= dt; if (hitT <= 0) el.hit.style.opacity = 0; }
 
   hudUpdate();
-  if (S.mode === 'play') drawRadar();
+  if (S.mode === 'play' && perf().radar) drawRadar();
 
   renderer.render(scene, camera);
 
-  frameAcc += dt; frameN++;
-  if (frameN >= 90) {
-    var avg = frameAcc / frameN; frameAcc = 0; frameN = 0;
-    if (avg > 0.026 && quality > 1) { quality = 1; renderer.setPixelRatio(1); resize(); }
-    else if (avg > 0.034 && quality > 0.75) { quality = 0.75; renderer.setPixelRatio(0.75); resize(); }
-  }
 }
 
 /* ---------------- boot ---------------- */
 var gunBase = new V3();
 function boot() {
+  try { var lv = localStorage.getItem('havoc_perf'); if (lv && PERF_CFG[lv]) PERF.level = lv; } catch (e) {}
+  renderer.setPixelRatio(Math.min(DPR, perf().pr));
+  var pbtns = document.querySelectorAll('[data-perf]');
+  for (var pi = 0; pi < pbtns.length; pi++) pbtns[pi].classList.toggle('sel', pbtns[pi].getAttribute('data-perf') === PERF.level);
   resize();
   gunBase.copy(gunRoot.position);
   startFeed();
@@ -861,13 +947,16 @@ function boot() {
   var sk = 0, g = null;
   try { sk = parseInt(localStorage.getItem('havoc_skin') || '0', 10); g = localStorage.getItem('havoc_gun'); } catch (e) {}
   S.skin = isNaN(sk) ? 0 : sk;
-  if (S.skin === 6 && !g) S.skin = 0;
+  if (S.skin === 6) S.skin = 3;
+  if (S.skin === 3 && !g) S.skin = 0;
   if (g) setCustomGun(g);
   for (var k = 0; k < gunModels.length; k++) gunModels[k].visible = (S.skin === k);
-  el.wname.textContent = S.skin === 6 ? 'سلاحك' : SKINS[S.skin].name;
+  el.wname.textContent = S.skin === 3 ? 'سلاحك' : WEAPONS[S.skin].name;
   buildSkinUI();
   window.__H = { S: S, ORI: ORI, camera: camera, gunRoot: gunRoot, enemies: enemies, bolts: bolts,
-    scene: scene, renderer: renderer, startGame: startGame, fire: fire, SKINS: SKINS };
+    scene: scene, renderer: renderer, startGame: startGame, fire: fire, SKINS: SKINS,
+    glow: glow, tracer: tracer, SFX: SFX, WEAPONS: WEAPONS, feed: feed, banner: banner, hitmark: hitmark,
+    damageFlash: damageFlash, el: el, burstList: parts, tick: loop, pickSkin: pickSkin };
   requestAnimationFrame(loop);
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
   document.addEventListener('dblclick', function (e) { e.preventDefault(); });

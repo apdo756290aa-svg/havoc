@@ -40,7 +40,10 @@
   #energyWrap{bottom:104px;left:16px;padding:6px 12px;display:flex;align-items:center;gap:8px}
   #energyTrack{width:112px;height:7px;background:rgba(255,255,255,.14);border-radius:5px;overflow:hidden}
   #energyFill{height:100%;width:100%;background:linear-gradient(90deg,#ff2fa8,#ffd166);border-radius:5px}
-  #wname{font-size:11px;color:#ffd9f2;min-width:56px;text-align:center}
+  #wname{font-size:11px;color:#ffd9f2;min-width:52px;text-align:center}
+  #ammo{font:700 13px/1 monospace;color:#eafcff;min-width:42px;text-align:center}
+  #ammo.low{color:#ff6b6b}
+  #ammo.reload{color:#ffd166}
 
   #cross{position:absolute;left:50%;top:50%;width:30px;height:30px;transform:translate(-50%,-50%)}
   #cross div{position:absolute;background:#8ff9ff;box-shadow:0 0 7px #00e5ff;opacity:.92}
@@ -83,6 +86,41 @@
     pointer-events:auto;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s}
   #skinbtn.on{opacity:1}
 
+  #roombadge{position:absolute;top:76px;right:10px;font-size:11.5px;color:#9fe9ff;
+    background:rgba(5,11,18,.55);border:1px solid rgba(0,229,255,.25);border-radius:8px;
+    padding:3px 9px;display:none}
+  #roombadge.on{display:block}
+  #movepad{position:absolute;left:16px;bottom:168px;display:none;gap:12px}
+  #movepad.on{display:flex}
+  #movepad button{width:62px;height:62px;border-radius:50%;border:1px solid rgba(0,229,255,.45);
+    background:rgba(6,14,22,.5);color:#bff;font-size:19px;pointer-events:auto}
+  #movepad button:active{background:rgba(0,229,255,.25)}
+  #roomrow{display:flex;gap:8px;align-items:center;justify-content:center;pointer-events:auto;flex-wrap:wrap}
+  #codeInput{width:118px;padding:11px 10px;border-radius:10px;border:1px solid rgba(0,229,255,.4);
+    background:rgba(255,255,255,.06);color:#eafcff;font:700 17px/1 monospace;text-align:center;
+    letter-spacing:.18em;text-transform:uppercase}
+  #codeInput::placeholder{color:#5c8b9a;letter-spacing:.06em;font-weight:400;font-size:13px}
+  .btn.small{padding:10px 18px;font-size:14px;box-shadow:none}
+  #roomlist{display:flex;flex-direction:column;gap:6px;width:100%;max-width:320px;pointer-events:auto}
+  .roomrow{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.05);
+    border:1px solid rgba(0,229,255,.22);border-radius:10px;padding:7px 10px}
+  .roomrow .rc{font:700 15px/1 monospace;letter-spacing:.16em;color:#9fe9ff;flex:1;text-align:right}
+  .roomrow .rp{font-size:12px;color:#7fd6e8}
+  .roomrow .rj{padding:6px 14px;font-size:13px}
+  .rnone{font-size:12px;color:#7fd6e8}
+  #reqbox{position:absolute;left:50%;top:18%;transform:translate(-50%,0);display:none;
+    background:rgba(6,14,22,.94);border:1px solid rgba(0,229,255,.5);border-radius:14px;
+    padding:14px 18px;z-index:20;text-align:center;pointer-events:auto;box-shadow:0 0 24px rgba(0,229,255,.35)}
+  #reqbox.on{display:block}
+  #reqtxt{font-size:14px;color:#eafcff;margin-bottom:10px}
+  #reqbtns{display:flex;gap:10px;justify-content:center}
+  #reqbtns button{padding:9px 20px;border-radius:10px;font:700 14px/1 inherit;border:none;
+    background:linear-gradient(135deg,#00e5ff,#5cffc0);color:#04121a}
+  #reqbtns #reqNo{background:transparent;border:1px solid rgba(255,90,90,.6);color:#ffb4b4}
+  #perfrow,#perfrow2{display:flex;gap:8px;pointer-events:auto}
+  #perfrow .btn.sel,#perfrow2 .btn.sel{background:linear-gradient(135deg,#00e5ff,#5cffc0);color:#04121a;border-color:transparent}
+  #roommsg{font-size:12px;color:#ffd166;min-height:16px;max-width:330px;line-height:1.6}
+
   /* ---------- screens ---------- */
   .screen{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
     gap:12px;text-align:center;padding:20px;overflow-y:auto;
@@ -105,7 +143,7 @@
   .sk{width:60px;height:60px;border-radius:12px;border:1px solid rgba(255,255,255,.14);
     background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;position:relative}
   .sk.sel{border-color:#00e5ff;box-shadow:0 0 14px rgba(0,229,255,.55);background:rgba(0,229,255,.12)}
-  .sk svg{width:44px;height:44px}
+  .sk svg{width:54px;height:36px}
   .sk .nm{position:absolute;bottom:-13px;font-size:9px;color:#8fb6c4}
   .sk.up{flex-direction:column;gap:1px;font-size:9px;color:#ffd9a0;border-style:dashed}
   .sk img{width:100%;height:100%;object-fit:contain;border-radius:11px}
@@ -140,14 +178,24 @@
     <div id="cross"><div class="cv t"></div><div class="cv b"></div><div class="ch l"></div><div class="ch r"></div></div>
     <div id="hit"><div class="a"></div><div class="b"></div><div class="c"></div><div class="d"></div></div>
     <div class="panel" id="energyWrap">
-      <div id="wname">نجم</div>
+      <div id="wname">مسدس</div>
       <div id="energyTrack"><div id="energyFill"></div></div>
+      <div id="ammo">12</div>
     </div>
+    <div id="roombadge"></div>
     <div id="banner"></div>
     <div id="feed"></div>
     <div id="fire">ضرب</div>
     <div id="shield">درع</div>
     <div id="skinbtn">سلاح</div>
+    <div id="movepad">
+      <button id="mleft">◀</button>
+      <button id="mright">▶</button>
+    </div>
+  </div>
+  <div id="reqbox">
+    <div id="reqtxt">لاعب بيطلب يدخل</div>
+    <div id="reqbtns"><button id="reqYes">موافقة</button><button id="reqNo">رفض</button></div>
   </div>
   <div id="dmg"></div>
   <div id="warn"></div>
@@ -161,7 +209,21 @@
     </div>
     <div class="sect">سلاحك</div>
     <div id="skins"></div>
-    <button class="btn" id="startBtn">ابدأ</button>
+    <button class="btn" id="startBtn">العب لوحدك</button>
+    <div class="sect">جودة الأداء</div>
+    <div id="perfrow">
+      <button class="btn ghost small" data-perf="low">منخفض</button>
+      <button class="btn ghost small" data-perf="med">متوسط</button>
+      <button class="btn ghost small" data-perf="high">عالي</button>
+    </div>
+    <div class="sect">أونلاين مع صحابك</div>
+    <div id="roomrow">
+      <input id="codeInput" maxlength="5" inputmode="latin" autocomplete="off" spellcheck="false" placeholder="كود الغرفة">
+      <button class="btn small" id="joinBtn">ادخل</button>
+      <button class="btn ghost small" id="newCodeBtn">كود جديد</button>
+    </div>
+    <div id="roommsg"></div>
+    <div id="roomlist"></div>
     <div id="camnote"></div>
   </div>
 
@@ -175,6 +237,11 @@
   <div class="screen" id="paused">
     <div class="logo" style="font-size:34px">وقفة</div>
     <button class="btn" id="resumeBtn">كمّل</button>
+    <div id="perfrow2">
+      <button class="btn ghost small" data-perf="low">منخفض</button>
+      <button class="btn ghost small" data-perf="med">متوسط</button>
+      <button class="btn ghost small" data-perf="high">عالي</button>
+    </div>
   </div>
 </div>
 <div id="err"></div>
@@ -186,5 +253,8 @@
 </script>
 <script src="three.min.js"></script>
 <script src="game.js"></script>
+<script src="peerjs.min.js"></script>
+<script src="pvp.js"></script>
+<script src="lobby.js"></script>
 </body>
 </html>
