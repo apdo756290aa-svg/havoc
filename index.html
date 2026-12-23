@@ -119,6 +119,14 @@
   #reqbtns #reqNo{background:transparent;border:1px solid rgba(255,90,90,.6);color:#ffb4b4}
   #perfrow,#perfrow2{display:flex;gap:8px;pointer-events:auto}
   #perfrow .btn.sel,#perfrow2 .btn.sel{background:linear-gradient(135deg,#00e5ff,#5cffc0);color:#04121a;border-color:transparent}
+  #lanrow{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;pointer-events:auto}
+  #lanAddr{width:150px;padding:9px 8px;border-radius:9px;border:1px solid rgba(0,229,255,.35);
+    background:rgba(255,255,255,.06);color:#eafcff;font:600 13px/1 monospace;text-align:center}
+  #lanCode{width:64px;padding:9px 6px;border-radius:9px;border:1px solid rgba(0,229,255,.35);
+    background:rgba(255,255,255,.06);color:#eafcff;font:700 13px/1 monospace;text-align:center;
+    letter-spacing:.14em;text-transform:uppercase}
+  #laninfo{display:none;font:600 12px/1.6 monospace;color:#9fe9ff;background:rgba(0,229,255,.08);
+    border:1px solid rgba(0,229,255,.3);border-radius:9px;padding:6px 10px;pointer-events:auto}
   #roommsg{font-size:12px;color:#ffd166;min-height:16px;max-width:330px;line-height:1.6}
 
   /* ---------- screens ---------- */
@@ -225,6 +233,14 @@
     </div>
     <div id="roommsg"></div>
     <div id="roomlist"></div>
+    <div class="sect">من غير نت (هوت سبوت)</div>
+    <div id="lanrow">
+      <button class="btn ghost small" id="lanHostBtn">افتح غرفة</button>
+      <input id="lanAddr" placeholder="192.168.43.1:8791" autocomplete="off" spellcheck="false">
+      <input id="lanCode" placeholder="الكود" maxlength="4" autocomplete="off" spellcheck="false">
+      <button class="btn ghost small" id="lanJoinBtn">دخل</button>
+    </div>
+    <div id="laninfo"></div>
     <div id="camnote"></div>
   </div>
 
@@ -1285,7 +1301,7 @@ var V3 = T.Vector3;
 var COLORS = [0x00e5ff, 0xff2fa8, 0x5cff9a, 0xffc247, 0xb46bff, 0xff7a3b, 0x9ad0ff, 0xff5a5a];
 var P = {
   active: false, code: '', host: false, id: '', name: '',
-  peer: null, conns: {}, players: {}, order: [], avatars: {}, pending: {},
+  peer: null, conns: {}, players: {}, order: [], avatars: {}, pending: {}, mode: 'online', ws: null, hostId: '',
   myX: 0, myZ: 0, mv: 0, sendT: 0, hp: 100, score: 0, color: 0,
   joined: false
 };
@@ -1362,6 +1378,80 @@ function relBearing(tx, tz) {
   return { b: b, d: d };
 }
 
+/* ---------- transports (online = PeerJS, lan = local hotspot relay) ---------- */
+function wsSend(obj) {
+  if (P.ws && P.ws.readyState === 1) { try { P.ws.send(JSON.stringify(obj)); } catch (e) {} }
+}
+P.sendTo = function (id, m) {
+  if (P.mode === 'lan') { m.to = id; wsSend(m); return; }
+  var c = P.conns[id];
+  if (c) { try { c.send(m); } catch (e) {} }
+};
+P.broadcast = function (m) {
+  if (P.mode === 'lan') { wsSend(m); return; }
+  for (var k in P.conns) { try { P.conns[k].send(m); } catch (e) {} }
+};
+function connectWs(host, port, onOpen, onFail) {
+  var ws;
+  try { ws = new WebSocket('ws://' + host + ':' + port); } catch (e) { if (onFail) onFail(); return; }
+  P.ws = ws;
+  var done = false;
+  ws.onopen = function () { done = true; if (onOpen) onOpen(); };
+  ws.onerror = function () { if (!done && onFail) onFail(); };
+  ws.onclose = function () { if (!done && onFail) onFail(); };
+  ws.onmessage = function (ev) { try { onWsData(JSON.parse(ev.data)); } catch (e) {} };
+}
+function onWsData(d) {
+  if (!d || d.t === 'sys') return;
+  if (P.host) {
+    if (d.t === 'req') {
+      if (d.c && P.code && d.c !== P.code) { wsSend({ t: 'no', to: d.f }); return; }
+      if (P.order.length >= 8) { wsSend({ t: 'x', to: d.f }); return; }
+      P.pending[d.f] = { id: d.f, name: d.n || 'لاعب' };
+      showReq();
+      return;
+    }
+    if (d.t === 's') { var p = P.players[d.f]; if (p) { p.x = d.x; p.z = d.z; p.h = d.h; } return; }
+    if (d.t === 'sh') { hit(d.tg, d.f, d.dm); return; }
+    return;
+  }
+  if (d.to && d.to !== P.id) return;
+  if (d.t === 'ok') { P.joined = true; beginPlay(); msg('دخلت الغرفة'); return; }
+  if (d.t === 'no') { msg('صاحب الغرفة رفض الدخول'); return; }
+  if (d.t === 'x') { msg('الغرفة اتملت (٨ لاعبين)'); return; }
+  if (d.t === 'w') { clientData(d); return; }
+}
+
+P.hostLan = function () {
+  if (!window.Android || !window.Android.lanStart) { msg('اللعب من غير نت جوه التطبيق بس'); return; }
+  var r = {};
+  try { r = JSON.parse(window.Android.lanStart()); } catch (e) {}
+  if (!r.ok) { msg('مش قادر أشغّل السيرفر المحلي'); return; }
+  P.mode = 'lan'; P.host = true; P.code = code4();
+  P.id = 'h' + Math.random().toString(36).slice(2, 6);
+  P.lanAddr = r.ip + ':' + r.port;
+  connectWs('127.0.0.1', r.port, function () {
+    hostReady();
+    msg('الغرفة شغالة — خلي صحابك يدخلوا على ' + P.lanAddr + ' بكود ' + P.code);
+    var box = document.getElementById('laninfo');
+    if (box) { box.style.display = 'block'; box.textContent = 'العنوان: ' + P.lanAddr + ' · الكود: ' + P.code; }
+  }, function () { msg('مش قادر أشغّل السيرفر المحلي'); });
+};
+
+P.joinLan = function (addr, code) {
+  addr = (addr || '').trim();
+  if (!addr) { msg('اكتب عنوان صاحب الغرفة (زي 192.168.43.1:8791)'); return; }
+  var host = addr, port = 8791;
+  if (addr.indexOf(':') > 0) { host = addr.split(':')[0]; port = parseInt(addr.split(':')[1], 10) || 8791; }
+  P.mode = 'lan'; P.host = false; P.code = (code || '').toUpperCase().trim();
+  P.id = 'g' + Math.random().toString(36).slice(2, 6);
+  msg('بوصّل…');
+  connectWs(host, port, function () {
+    wsSend({ t: 'req', f: P.id, n: P.name, c: P.code });
+    msg('مستني موافقة صاحب الغرفة…');
+  }, function () { msg('مش قادر أوصل — اتأكد إنك على نفس الواي فاي والرقم صح'); });
+};
+
 /* ---------- network ---------- */
 function peerOpts() { return { debug: 0, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }] } }; }
 
@@ -1387,10 +1477,10 @@ P.join = function (code) {
 };
 
 function hostReady() {
-  var p = P.peer;
+  var p = P.peer;   // null in LAN mode (the local relay carries the room)
   P.players[P.id] = { i: P.id, n: 'أنت', c: 0, x: 0, z: 0, h: 0, hp: 100, sc: 0 };
   P.order = [P.id];
-  p.on('connection', function (conn) {
+  if (p) p.on('connection', function (conn) {
     if (P.order.length >= 8) {
       try { conn.on('open', function () { conn.send({ t: 'x' }); setTimeout(function () { conn.close(); }, 500); }); } catch (e) {}
       return;
@@ -1495,9 +1585,7 @@ function broadcast() {
     if (q) arr.push({ i: q.i, n: q.n, c: q.c, x: +q.x.toFixed(2), z: +q.z.toFixed(2), h: +q.h.toFixed(2), hp: Math.round(q.hp), sc: q.sc });
   }
   var packet = { t: 'w', p: arr };
-  for (var k in P.conns) {
-    try { P.conns[k].send(packet); } catch (e) {}
-  }
+  P.broadcast(packet);
 }
 
 /* ---------- join approval ---------- */
@@ -1517,12 +1605,12 @@ function answerReq(ok) {
   delete P.pending[peer];
   try {
     if (ok) {
-      P.conns[peer] = ent.conn;
+      if (P.mode === 'online' && ent.conn) P.conns[peer] = ent.conn;
       addPlayer(peer, ent.name);
-      ent.conn.send({ t: 'ok' });
+      P.sendTo(peer, { t: 'ok' });
     } else {
-      ent.conn.send({ t: 'no' });
-      setTimeout(function () { try { ent.conn.close(); } catch (e) {} }, 400);
+      P.sendTo(peer, { t: 'no' });
+      if (P.mode === 'online' && ent.conn) setTimeout(function () { try { ent.conn.close(); } catch (e) {} }, 400);
     }
   } catch (e) {}
   showReq();
@@ -1553,6 +1641,11 @@ P.begin = function () {
 
 P.stop = function () {
   P.active = false;
+  try { if (P.ws) P.ws.close(); } catch (e) {}
+  P.ws = null;
+  if (P.mode === 'lan' && window.Android && window.Android.lanStop) { try { window.Android.lanStop(); } catch (e) {} }
+  var lb = document.getElementById('laninfo');
+  if (lb) lb.style.display = 'none';
   if (window.LOBBY) { LOBBY.stopHost(); LOBBY.open(); }
   try { if (P.peer) P.peer.destroy(); } catch (e) {}
   P.peer = null; P.conns = {}; P.players = {}; P.order = [];
@@ -1584,10 +1677,10 @@ P.tick = function (dt) {
   if (P.sendT > 0.08) {
     P.sendT = 0;
     if (P.host) broadcast();
-    else if (P.conns.host) {
-      try {
-        P.conns.host.send({ t: 's', x: +P.myX.toFixed(2), z: +P.myZ.toFixed(2), h: +(H.ORI.yaw + H.ORI.dragYaw).toFixed(2) });
-      } catch (e) {}
+    else {
+      var st = { t: 's', f: P.id, x: +P.myX.toFixed(2), z: +P.myZ.toFixed(2), h: +(H.ORI.yaw + H.ORI.dragYaw).toFixed(2) };
+      if (P.mode === 'lan') wsSend(st);
+      else if (P.conns.host) { try { P.conns.host.send(st); } catch (e) {} }
     }
   }
 
@@ -1654,7 +1747,8 @@ P.shoot = function () {
     burstAt(best.pos, COLORS[0]);
     var W = H.WEAPONS[H.S.skin] || H.WEAPONS[0];
     if (P.host) hit(best.id, P.id, W.dmg);
-    else if (P.conns.host) { try { P.conns.host.send({ t: 'sh', tg: best.id, dm: W.dmg }); } catch (e) {} }
+    else if (P.mode === 'lan') wsSend({ t: 'sh', f: P.id, tg: best.id, dm: W.dmg });
+    else if (P.conns.host) { try { P.conns.host.send({ t: 'sh', f: P.id, tg: best.id, dm: W.dmg }); } catch (e) {} }
   }
 };
 function burstAt(pos, color) {
@@ -1676,6 +1770,14 @@ function wire() {
     var v = (ci && ci.value) ? ci.value.trim() : '';
     if (!v) { msg('اكتب كود الغرفة أو دوس «كود جديد»'); return; }
     P.join(v);
+  });
+  var lb = document.getElementById('lanHostBtn');
+  if (lb) lb.addEventListener('click', function (e) { e.stopPropagation(); P.hostLan(); });
+  var jb2 = document.getElementById('lanJoinBtn');
+  if (jb2) jb2.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var a = document.getElementById('lanAddr'), c = document.getElementById('lanCode');
+    P.joinLan(a ? a.value : '', c ? c.value : '');
   });
   var ml = document.getElementById('mleft'), mr = document.getElementById('mright');
   function hold(btn, val) {
