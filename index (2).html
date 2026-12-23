@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05070c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>HAVOC</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  html,body{width:100%;height:100%;overflow:hidden;background:#04070c;
+    font-family:-apple-system,"Segoe UI",Roboto,"Noto Sans Arabic",sans-serif;color:#dff6ff}
+  #app{position:fixed;inset:0;touch-action:none;overflow:hidden}
+  #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#04070c;
+    transform:translateZ(0)}
+  #cam.hide{display:none}
+  #bg{position:absolute;inset:0;display:none;
+    background:radial-gradient(ellipse at 50% 20%,#0d2233,#05080e 60%,#02040a)}
+  #bg.on{display:block}
+  #gl{position:absolute;inset:0}
+  #gl canvas{display:block;width:100%;height:100%}
+
+  /* ---------- HUD ---------- */
+  #hud{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .35s}
+  #hud.on{opacity:1}
+  .panel{position:absolute;background:rgba(5,11,18,.5);border:1px solid rgba(0,229,255,.26);
+    border-radius:11px}
+  #vitals{top:10px;right:10px;padding:7px 11px;min-width:150px}
+  #hpTrack{height:8px;background:rgba(255,255,255,.14);border-radius:5px;overflow:hidden;margin-top:5px}
+  #hpFill{height:100%;width:100%;background:linear-gradient(90deg,#00e5ff,#5cffc0);
+    border-radius:5px;transition:width .12s linear}
+  #hpFill.low{background:linear-gradient(90deg,#ff3b3b,#ff9a3b)}
+  .lbl{font-size:10px;letter-spacing:.1em;color:#7fd6e8}
+  .val{font-size:18px;font-weight:700;color:#eafcff;line-height:1.15}
+  #scorebox{top:10px;left:10px;padding:7px 12px;text-align:center;min-width:92px}
+  #wavebox{top:10px;left:50%;transform:translateX(-50%);padding:5px 16px;text-align:center}
+  #radar{position:absolute;top:62px;left:50%;transform:translateX(-50%);width:250px;height:34px}
+  #energyWrap{bottom:104px;left:16px;padding:6px 12px;display:flex;align-items:center;gap:8px}
+  #energyTrack{width:112px;height:7px;background:rgba(255,255,255,.14);border-radius:5px;overflow:hidden}
+  #energyFill{height:100%;width:100%;background:linear-gradient(90deg,#ff2fa8,#ffd166);border-radius:5px}
+  #wname{font-size:11px;color:#ffd9f2;min-width:56px;text-align:center}
+
+  #cross{position:absolute;left:50%;top:50%;width:30px;height:30px;transform:translate(-50%,-50%)}
+  #cross div{position:absolute;background:#8ff9ff;box-shadow:0 0 7px #00e5ff;opacity:.92}
+  .cv{width:2px;height:8px;left:14px}.ch{height:2px;width:8px;top:14px}
+  #cross .t{top:0}#cross .b{bottom:0}#cross .l{left:0}#cross .r{right:0}
+  #cross.hot div{background:#ff2fa8;box-shadow:0 0 9px #ff2fa8}
+  #hit{position:absolute;left:50%;top:50%;width:32px;height:32px;transform:translate(-50%,-50%) rotate(45deg);
+    opacity:0;transition:opacity .07s}
+  #hit div{position:absolute;background:#fff;box-shadow:0 0 8px #fff}
+  #hit .a{width:2px;height:12px;left:15px;top:0}#hit .b{width:2px;height:12px;left:15px;bottom:0}
+  #hit .c{height:2px;width:12px;top:15px;left:0}#hit .d{height:2px;width:12px;top:15px;right:0}
+  #hit.kill div{background:#ff2fa8;box-shadow:0 0 11px #ff2fa8}
+
+  #dmg{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .2s;
+    background:radial-gradient(ellipse at center,rgba(255,0,60,0) 38%,rgba(255,0,60,.6) 100%)}
+  #warn{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .15s;
+    box-shadow:inset 0 0 90px 20px rgba(255,40,40,.55)}
+  #banner{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-size:24px;font-weight:800;
+    color:#eafcff;text-shadow:0 0 18px rgba(0,229,255,.85);opacity:0;transition:opacity .3s;white-space:nowrap}
+  #banner.on{opacity:1}
+  #feed{position:absolute;right:10px;top:120px;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+  #feed div{font-size:11.5px;color:#ffd9f2;background:rgba(5,11,18,.55);padding:3px 8px;border-radius:6px;
+    border-right:2px solid #ff2fa8}
+
+  /* ---------- touch ---------- */
+  #fire{position:absolute;right:16px;bottom:22px;width:92px;height:92px;border-radius:50%;
+    border:2px solid rgba(255,47,168,.6);background:radial-gradient(circle,rgba(255,47,168,.4),rgba(255,47,168,.08));
+    color:#ffe6f6;font-size:15px;font-weight:800;pointer-events:auto;display:flex;align-items:center;
+    justify-content:center;opacity:0;transition:opacity .2s,transform .06s}
+  #fire.on{opacity:1}
+  #fire:active{transform:scale(.94);background:radial-gradient(circle,rgba(255,255,255,.6),rgba(255,47,168,.3))}
+  #shield{position:absolute;right:120px;bottom:34px;width:66px;height:66px;border-radius:50%;
+    border:2px solid rgba(0,229,255,.55);background:radial-gradient(circle,rgba(0,229,255,.3),rgba(0,229,255,.05));
+    color:#cff;font-size:12px;font-weight:700;pointer-events:auto;display:flex;align-items:center;
+    justify-content:center;opacity:0;transition:opacity .2s}
+  #shield.on{opacity:1}
+  #shield.cool{opacity:.35}
+  #skinbtn{position:absolute;left:16px;bottom:26px;width:64px;height:64px;border-radius:14px;
+    border:1px solid rgba(255,209,102,.5);background:rgba(5,11,18,.55);color:#ffe6b8;font-size:11px;
+    pointer-events:auto;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s}
+  #skinbtn.on{opacity:1}
+
+  /* ---------- screens ---------- */
+  .screen{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
+    gap:12px;text-align:center;padding:20px;overflow-y:auto;
+    background:linear-gradient(180deg,rgba(4,7,12,.93),rgba(6,14,24,.97))}
+  .screen.on{display:flex}
+  .logo{font-size:min(17vw,74px);font-weight:900;letter-spacing:.14em;color:#eafcff;line-height:1;
+    text-shadow:0 0 18px rgba(0,229,255,.8),0 0 44px rgba(255,47,168,.5)}
+  .sub{font-size:13px;letter-spacing:.32em;color:#7fd6e8;margin-top:-6px}
+  .btn{pointer-events:auto;padding:13px 40px;border-radius:12px;font-size:17px;font-weight:800;
+    color:#04121a;background:linear-gradient(135deg,#00e5ff,#5cffc0);border:none;
+    box-shadow:0 0 20px rgba(0,229,255,.45);font-family:inherit}
+  .btn:active{transform:scale(.97)}
+  .btn.ghost{background:transparent;color:#9fe9ff;border:1px solid rgba(0,229,255,.45);box-shadow:none;
+    padding:9px 22px;font-size:14px;font-weight:600}
+  .hint{font-size:12px;line-height:1.85;color:#93b9c6;max-width:360px}
+  .hint b{color:#cff;font-weight:600}
+  .sect{font-size:11px;letter-spacing:.16em;color:#6fb9cc;margin-top:6px}
+
+  #skins{display:flex;gap:10px 9px;flex-wrap:wrap;justify-content:center;max-width:280px;pointer-events:auto;row-gap:22px}
+  .sk{width:60px;height:60px;border-radius:12px;border:1px solid rgba(255,255,255,.14);
+    background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;position:relative}
+  .sk.sel{border-color:#00e5ff;box-shadow:0 0 14px rgba(0,229,255,.55);background:rgba(0,229,255,.12)}
+  .sk svg{width:44px;height:44px}
+  .sk .nm{position:absolute;bottom:-13px;font-size:9px;color:#8fb6c4}
+  .sk.up{flex-direction:column;gap:1px;font-size:9px;color:#ffd9a0;border-style:dashed}
+  .sk img{width:100%;height:100%;object-fit:contain;border-radius:11px}
+  #big{font-size:40px;font-weight:900;color:#eafcff;text-shadow:0 0 20px rgba(0,229,255,.7)}
+  #stat{font-size:14px;color:#9fe9ff;line-height:2}
+  #camnote{font-size:11px;color:#ffb4a0;max-width:330px;line-height:1.7;display:none}
+  #err{position:fixed;left:0;bottom:0;right:0;max-height:38%;overflow:auto;background:rgba(60,0,0,.92);
+    color:#ffd9d9;font:10.5px/1.4 monospace;padding:7px;display:none;z-index:99;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div id="app">
+  <video id="cam" playsinline muted autoplay></video>
+  <div id="bg"></div>
+  <div id="gl"></div>
+
+  <div id="hud">
+    <div class="panel" id="vitals">
+      <div class="lbl">الصحة</div>
+      <div class="val" id="hpTxt">100</div>
+      <div id="hpTrack"><div id="hpFill"></div></div>
+    </div>
+    <div class="panel" id="scorebox">
+      <div class="lbl">النقاط</div>
+      <div class="val" id="scoreTxt">0</div>
+    </div>
+    <div class="panel" id="wavebox">
+      <div class="lbl">الموجة</div>
+      <div class="val" id="waveTxt">1</div>
+    </div>
+    <canvas id="radar" width="250" height="34"></canvas>
+    <div id="cross"><div class="cv t"></div><div class="cv b"></div><div class="ch l"></div><div class="ch r"></div></div>
+    <div id="hit"><div class="a"></div><div class="b"></div><div class="c"></div><div class="d"></div></div>
+    <div class="panel" id="energyWrap">
+      <div id="wname">نجم</div>
+      <div id="energyTrack"><div id="energyFill"></div></div>
+    </div>
+    <div id="banner"></div>
+    <div id="feed"></div>
+    <div id="fire">ضرب</div>
+    <div id="shield">درع</div>
+    <div id="skinbtn">سلاح</div>
+  </div>
+  <div id="dmg"></div>
+  <div id="warn"></div>
+
+  <div class="screen on" id="menu">
+    <div class="logo">HAVOC</div>
+    <div class="sub">حلبة الليزر</div>
+    <div class="hint">
+      الكاميرا هي الحلبة. بصّ حوالينك بالجهاز أو اسحب بإصبعك،<br>
+      <b>العدو</b> بيبان فوق الصورة — صوّب عليه واضرب.
+    </div>
+    <div class="sect">سلاحك</div>
+    <div id="skins"></div>
+    <button class="btn" id="startBtn">ابدأ</button>
+    <div id="camnote"></div>
+  </div>
+
+  <div class="screen" id="over">
+    <div id="big">خلصت</div>
+    <div id="stat"></div>
+    <button class="btn" id="againBtn">تاني</button>
+    <button class="btn ghost" id="menuBtn">القائمة</button>
+  </div>
+
+  <div class="screen" id="paused">
+    <div class="logo" style="font-size:34px">وقفة</div>
+    <button class="btn" id="resumeBtn">كمّل</button>
+  </div>
+</div>
+<div id="err"></div>
+<script>
+  window.onerror = function(m,s,l,c){
+    var d=document.getElementById('err'); d.style.display='block';
+    d.textContent += m+' @'+l+':'+c+'\n'; return false;
+  };
+</script>
+<script src="three.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
