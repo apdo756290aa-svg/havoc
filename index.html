@@ -90,6 +90,26 @@
     background:rgba(5,11,18,.55);border:1px solid rgba(0,229,255,.25);border-radius:8px;
     padding:3px 9px;display:none}
   #roombadge.on{display:block}
+  #micBtn{position:absolute;left:16px;bottom:100px;width:52px;height:52px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.25);background:rgba(6,14,22,.55);font-size:19px;
+    display:none;align-items:center;justify-content:center;pointer-events:auto}
+  #micBtn.on{display:flex}
+  #micBtn.live{border-color:#5cff9a;box-shadow:0 0 14px rgba(92,255,154,.6);background:rgba(92,255,154,.18)}
+  #voiceOpen{position:absolute;left:76px;bottom:100px;width:52px;height:52px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.2);background:rgba(6,14,22,.5);color:#bff;font-size:11px;
+    display:none;pointer-events:auto}
+  #voiceOpen.on{display:block}
+  #voicePanel{position:absolute;left:50%;bottom:180px;transform:translateX(-50%);display:none;
+    width:280px;background:rgba(6,14,22,.95);border:1px solid rgba(0,229,255,.4);border-radius:14px;
+    padding:12px;z-index:15;pointer-events:auto}
+  #voicePanel.on{display:block}
+  #voicePanel .vrow{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:#cfeeff;margin-bottom:6px}
+  #voicePanel input[type=range]{width:100%;margin:4px 0 8px}
+  #voicePanel .vpresets{display:flex;gap:6px;margin-bottom:8px}
+  #voicePanel .vpresets button{flex:1;padding:7px 4px;border-radius:8px;border:1px solid rgba(0,229,255,.35);
+    background:rgba(0,229,255,.08);color:#cfeeff;font:600 12px/1 inherit}
+  #voiceNote{font-size:11px;color:#ffd166;min-height:14px;margin:4px 0}
+  #voiceClose{width:100%;padding:8px;border-radius:9px;border:none;background:rgba(0,229,255,.2);color:#eafcff;font:600 13px/1 inherit}
   #movepad{position:absolute;left:16px;bottom:168px;display:none;gap:12px}
   #movepad.on{display:flex}
   #movepad button{width:62px;height:62px;border-radius:50%;border:1px solid rgba(0,229,255,.45);
@@ -197,6 +217,21 @@
     <div id="fire">ضرب</div>
     <div id="shield">درع</div>
     <div id="skinbtn">سلاح</div>
+    <div id="micBtn">🔇</div>
+    <div id="voicePanel">
+      <div class="vrow"><b>صوتك</b><span id="vPitchVal">0</span></div>
+      <input id="vPitch" type="range" min="-8" max="8" step="1" value="0">
+      <div class="vpresets">
+        <button data-pitch="0">طبيعي</button>
+        <button data-pitch="6">تخنين</button>
+        <button data-pitch="-6">عميق</button>
+        <button data-pitch="3" data-robot="1">روبوت</button>
+      </div>
+      <label class="vrow"><input id="vRobot" type="checkbox"> رعشة/روبوت</label>
+      <div id="voiceNote"></div>
+      <button id="voiceClose">قفل</button>
+    </div>
+    <button id="voiceOpen">صوت</button>
     <div id="movepad">
       <button id="mleft">◀</button>
       <button id="mright">▶</button>
@@ -1399,7 +1434,7 @@ function connectWs(host, port, onOpen, onFail) {
   ws.onopen = function () { done = true; if (onOpen) onOpen(); };
   ws.onerror = function () { if (!done && onFail) onFail(); };
   ws.onclose = function () { if (!done && onFail) onFail(); };
-  ws.onmessage = function (ev) { try { onWsData(JSON.parse(ev.data)); } catch (e) {} };
+  ws.onmessage = function (ev) { try { onWsData(JSON.parse(ev.data)); } catch (e) { if (window.VOICE) VOICE.lastErr = 'ws:' + (e && e.message); } };
 }
 function onWsData(d) {
   if (!d || d.t === 'sys') return;
@@ -1413,9 +1448,11 @@ function onWsData(d) {
     }
     if (d.t === 's') { var p = P.players[d.f]; if (p) { p.x = d.x; p.z = d.z; p.h = d.h; } return; }
     if (d.t === 'sh') { hit(d.tg, d.f, d.dm); return; }
+    if (d.t === 'rtc' || d.t === 'ice') { if (window.VOICE) VOICE.onSignal(d.f || '', d); return; }
     return;
   }
   if (d.to && d.to !== P.id) return;
+  if (d.t === 'rtc' || d.t === 'ice') { if (window.VOICE) VOICE.onSignal(d.f || 'host', d); return; }
   if (d.t === 'ok') { P.joined = true; beginPlay(); msg('دخلت الغرفة'); return; }
   if (d.t === 'no') { msg('صاحب الغرفة رفض الدخول'); return; }
   if (d.t === 'x') { msg('الغرفة اتملت (٨ لاعبين)'); return; }
@@ -1541,6 +1578,7 @@ function addPlayer(peer, name) {
 }
 
 function hostData(from, d) {
+  if (d.t === 'rtc' || d.t === 'ice') { if (window.VOICE) VOICE.onSignal(from, d); return; }
   if (d.t === 's') {
     var p = P.players[from];
     if (p) { p.x = d.x; p.z = d.z; p.h = d.h; }
@@ -1550,6 +1588,7 @@ function hostData(from, d) {
 }
 
 function clientData(d) {
+  if (d.t === 'rtc' || d.t === 'ice') { if (window.VOICE) VOICE.onSignal(d.f || 'host', d); return; }
   if (d.t === 'w') {
     for (var i = 0; i < d.p.length; i++) {
       var q = d.p[i];
@@ -1629,6 +1668,8 @@ function beginPlay() {
   H.startGame('pvp');
   badge();
   document.getElementById('movepad').classList.add('on');
+  var mb = document.getElementById('micBtn'); if (mb) mb.classList.add('on');
+  var vb = document.getElementById('voiceOpen'); if (vb) vb.classList.add('on');
   var wl = document.querySelector('#wavebox .lbl');
   if (wl) wl.textContent = 'لاعبين';
 }
@@ -1652,6 +1693,9 @@ P.stop = function () {
   for (var k in P.avatars) killAvatar(P.avatars[k]);
   P.avatars = {};
   document.getElementById('movepad').classList.remove('on');
+  var mb2 = document.getElementById('micBtn'); if (mb2) mb2.classList.remove('on');
+  var vb2 = document.getElementById('voiceOpen'); if (vb2) vb2.classList.remove('on');
+  if (window.VOICE) VOICE.stop();
   var wl2 = document.querySelector('#wavebox .lbl');
   if (wl2) wl2.textContent = 'الموجة';
   document.getElementById('roombadge').classList.remove('on');
@@ -1702,6 +1746,16 @@ P.tick = function (dt) {
   // drop avatars for players who left
   for (var k in P.avatars) {
     if (P.order.indexOf(k) < 0) { killAvatar(P.avatars[k]); delete P.avatars[k]; }
+  }
+  // keep voice peers connected
+  P.vT = (P.vT || 0) + dt;
+  if (P.vT > 2) {
+    P.vT = 0;
+    if (window.VOICE && VOICE.on) {
+      var ids = [];
+      for (var vi = 0; vi < P.order.length; vi++) if (P.order[vi] !== P.id) ids.push(P.order[vi]);
+      VOICE.connectPeers(ids);
+    }
   }
   // keep my HUD in sync
   H.S.hp = P.hp;
@@ -1966,6 +2020,253 @@ setInterval(function () { if (L.want) render(); }, 4000);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
   else go();
 })();
+})();
+
+</script>
+<script>
+/* HAVOC — room voice chat + voice changer.
+   Mic audio is processed on the device and sent peer-to-peer over WebRTC (DTLS-SRTP).
+   It never goes to a server, is never recorded, and is off until the player turns it on. */
+(function () {
+'use strict';
+var V = {
+  on: false, stream: null, raw: null, ctx: null, pitch: 0, robot: false,
+  pcs: {}, audios: {}, ready: false, selfId: '', senders: {}, enabledOnce: false
+};
+V.pendingIce = {};
+window.VOICE = V;
+
+/* ---------- audio graph: source -> pitch shifter -> destination ---------- */
+function makeShifter(ctx) {
+  // simple two-tap granular pitch shifter (delay-line based)
+  var inNode = ctx.createGain();
+  var out = ctx.createGain();
+  var d1 = ctx.createDelay(1.0), d2 = ctx.createDelay(1.0);
+  var g1 = ctx.createGain(), g2 = ctx.createGain();
+  var semis = 0;
+  inNode.connect(d1); inNode.connect(d2);
+  d1.connect(g1); d2.connect(g2);
+  g1.connect(out); g2.connect(out);
+  var phase = 0, buf = 0.06;
+  var timer = setInterval(function () {}, 1000000); // keep reference
+  clearInterval(timer);
+  function update() {
+    var rate = Math.pow(2, semis / 12);
+    var now = ctx.currentTime;
+    // two read heads, cross-faded
+    var w = 0.03 + (rate - 1) * 0.02;
+    d1.delayTime.setTargetAtTime(Math.max(0.001, buf * (1 - phase)), now, 0.02);
+    d2.delayTime.setTargetAtTime(Math.max(0.001, buf * (1 - ((phase + 0.5) % 1))), now, 0.02);
+    g1.gain.setTargetAtTime(Math.cos(phase * Math.PI), now, 0.02);
+    g2.gain.setTargetAtTime(Math.cos((phase + 0.5) * Math.PI), now, 0.02);
+  }
+  var raf = setInterval(function () {
+    phase += 0.02 * Math.pow(2, semis / 12);
+    if (phase > 1) phase -= 1;
+    update();
+  }, 40);
+  return {
+    input: inNode, output: out,
+    setSemitones: function (s) { semis = s; },
+    stop: function () { clearInterval(raf); }
+  };
+}
+
+function buildGraph() {
+  if (V.ctx) return;
+  var C = window.AudioContext || window.webkitAudioContext;
+  V.ctx = new C();
+  V.src = V.ctx.createMediaStreamSource(V.raw);
+  V.gain = V.ctx.createGain(); V.gain.gain.value = 1.0;
+  V.shifter = makeShifter(V.ctx);
+  V.ring = V.ctx.createGain();
+  V.ringOsc = V.ctx.createOscillator(); V.ringOsc.type = 'sine'; V.ringOsc.frequency.value = 42;
+  V.ringGain = V.ctx.createGain(); V.ringGain.gain.value = 0;
+  V.ringOsc.connect(V.ringGain); V.ringGain.connect(V.ring.gain);
+  V.ringOsc.start();
+  V.dest = V.ctx.createMediaStreamDestination();
+  V.ring.gain.value = 1;
+  V.src.connect(V.shifter.input);
+  V.shifter.output.connect(V.ring);
+  V.ring.connect(V.gain);
+  V.gain.connect(V.dest);
+  V.stream = V.dest.stream;
+}
+
+V.setPitch = function (semis) {
+  V.pitch = Math.max(-8, Math.min(8, semis));
+  if (V.shifter) V.shifter.setSemitones(V.pitch);
+  var out = document.getElementById('vPitchVal');
+  if (out) out.textContent = (V.pitch > 0 ? '+' : '') + V.pitch;
+};
+V.setRobot = function (on) {
+  V.robot = !!on;
+  if (V.ringGain) V.ringGain.gain.value = on ? 0.55 : 0;
+  if (V.ring) V.ring.gain.value = on ? 0.6 : 1;
+};
+
+/* ---------- peer connections ---------- */
+function pcFor(peerId, initiator) {
+  if (V.pcs[peerId]) return V.pcs[peerId];
+  var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  V.pcs[peerId] = pc;
+  if (V.stream) {
+    V.stream.getTracks().forEach(function (t) { pc.addTrack(t, V.stream); });
+  } else {
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+  }
+  pc.onicecandidate = function (e) {
+    if (e.candidate && window.PVP) window.PVP.sendTo(peerId, { t: 'ice', f: window.PVP.id, c: e.candidate });
+  };
+  pc.ontrack = function (e) {
+    var a = V.audios[peerId];
+    if (!a) { a = document.createElement('audio'); a.autoplay = true; a.playsInline = true; V.audios[peerId] = a; document.body.appendChild(a); }
+    a.srcObject = e.streams[0];
+    a.play().catch(function () {});
+  };
+  if (initiator) negotiate(pc, peerId);
+  return pc;
+}
+
+function negotiate(pc, peerId) {
+  if (!pc || pc._offering) return;
+  pc._offering = true;
+  pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
+    window.PVP.sendTo(peerId, { t: 'rtc', f: window.PVP.id, sdp: pc.localDescription });
+  }).catch(function () {});
+}
+
+V.onSignal = function (fromId, d) {
+  // listen-only is allowed: an offer is answered even while my own mic is off
+  V.steps = V.steps || [];
+  V.steps.push('in:' + d.t + ':' + fromId + ':' + (d.sdp ? d.sdp.type : ''));
+  V.lastKind = d.t + ':' + (d.sdp ? d.sdp.type : '');
+  if (d.t === 'rtc') {
+    var pc = pcFor(fromId, false);
+    if (d.sdp.type === 'offer') {
+      pc.setRemoteDescription(d.sdp).then(function () { V.steps.push('srd-ok'); flushIce(fromId, pc); return pc.createAnswer(); })
+        .then(function (a) { V.steps.push('answer'); return pc.setLocalDescription(a); })
+        .then(function () { V.steps.push('sent-answer'); window.PVP.sendTo(fromId, { t: 'rtc', f: window.PVP.id, sdp: pc.localDescription }); })
+        .catch(function (e) { V.steps.push('fail:' + (e && e.message)); });
+    } else {
+      pc.setRemoteDescription(d.sdp).catch(function (e) { V.lastErr = 'answer:' + (e && e.message); });
+    }
+  } else if (d.t === 'ice') {
+    var p = V.pcs[fromId];
+    if (!p) { pcFor(fromId, false); p = V.pcs[fromId]; }
+    if (!p || !d.c) return;
+    if (!p.remoteDescription) { (V.pendingIce[fromId] = V.pendingIce[fromId] || []).push(d.c); return; }
+    p.addIceCandidate(d.c).catch(function (e) { V.lastErr = 'ice:' + (e && e.message); });
+  }
+};
+
+V.connectPeers = function (ids) {
+  if (!V.on) return;
+  ids.forEach(function (id) {
+    if (V.pcs[id]) return;
+    // exactly one side opens the connection: the one with the bigger id
+    var me = window.PVP ? String(window.PVP.id) : '';
+    pcFor(id, me > String(id));
+  });
+};
+
+V.dropPeer = function (id) {
+  if (V.pcs[id]) { try { V.pcs[id].close(); } catch (e) {} delete V.pcs[id]; }
+  if (V.audios[id]) { try { V.audios[id].remove(); } catch (e) {} delete V.audios[id]; }
+};
+
+function flushIce(id, pc) {
+  var q = V.pendingIce[id] || [];
+  V.pendingIce[id] = [];
+  q.forEach(function (c) { pc.addIceCandidate(c).catch(function () {}); });
+}
+
+/* ---------- on / off ---------- */
+V.toggle = function () {
+  if (V.on) { V.stop(); return; }
+  V.start();
+};
+
+V.start = function () {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { note('المتصفح مش بيسمح بالميك'); return; }
+  note('بفتح الميك…');
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false })
+    .then(function (st) {
+      V.raw = st;
+      buildGraph();
+      V.on = true;
+      V.enabledOnce = true;
+      updateBtn();
+      note('');
+      // upgrade any listen-only link: add my mic track and renegotiate
+      for (var k in V.pcs) {
+        var pc = V.pcs[k];
+        try {
+          V.stream.getTracks().forEach(function (t) { try { pc.addTrack(t, V.stream); } catch (e) {} });
+          pc._offering = false;
+          negotiate(pc, k);
+        } catch (e) {}
+      }
+      if (window.PVP) V.connectPeers(otherIds());
+    })
+    .catch(function (e) {
+      note('مفيش إذن ميك — اسمح بالميك من إعدادات الموبايل');
+      updateBtn();
+    });
+};
+
+V.stop = function () {
+  V.on = false;
+  if (V.raw) { V.raw.getTracks().forEach(function (t) { t.stop(); }); V.raw = null; }
+  for (var k in V.pcs) V.dropPeer(k);
+  updateBtn();
+  note('الميك مقفول');
+};
+
+function otherIds() {
+  var out = [];
+  if (!window.PVP) return out;
+  for (var i = 0; i < PVP.order.length; i++) if (PVP.order[i] !== PVP.id) out.push(PVP.order[i]);
+  return out;
+}
+function updateBtn() {
+  var b = document.getElementById('micBtn');
+  if (b) {
+    b.textContent = V.on ? '🎤' : '🔇';
+    b.classList.toggle('live', V.on);
+  }
+}
+function note(t) {
+  var n = document.getElementById('voiceNote');
+  if (n) n.textContent = t || '';
+}
+
+/* ---------- UI ---------- */
+function wire() {
+  var mic = document.getElementById('micBtn');
+  if (mic) mic.addEventListener('pointerdown', function (e) { e.stopPropagation(); V.toggle(); });
+  var panel = document.getElementById('voicePanel');
+  var open = document.getElementById('voiceOpen');
+  if (open) open.addEventListener('click', function (e) { e.stopPropagation(); panel.classList.toggle('on'); });
+  var close = document.getElementById('voiceClose');
+  if (close) close.addEventListener('click', function () { panel.classList.remove('on'); });
+  var sl = document.getElementById('vPitch');
+  if (sl) sl.addEventListener('input', function () { V.setPitch(parseInt(this.value, 10)); });
+  var rb = document.getElementById('vRobot');
+  if (rb) rb.addEventListener('change', function () { V.setRobot(this.checked); });
+  var presets = document.querySelectorAll('[data-pitch]');
+  for (var i = 0; i < presets.length; i++) {
+    presets[i].addEventListener('click', function () {
+      var v = parseInt(this.getAttribute('data-pitch'), 10);
+      V.setPitch(v);
+      if (sl) sl.value = v;
+      if (this.getAttribute('data-robot')) { V.setRobot(true); if (rb) rb.checked = true; }
+      else { V.setRobot(false); if (rb) rb.checked = false; }
+    });
+  }
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+else wire();
 })();
 
 </script>
