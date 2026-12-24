@@ -340,6 +340,35 @@
 </div>
 <div id="err"></div>
 <script>
+(function () {
+  var last = 0;
+  function show() {
+    var now = Date.now();
+    if (now - last < 1500) return;
+    last = now;
+    try {
+      if (!document.body) { setTimeout(show, 300); return; }
+      var t = document.getElementById('errbar');
+      if (!t) {
+        t = document.createElement('div');
+        t.id = 'errbar';
+        t.dir = 'rtl';
+        t.style.cssText = 'position:fixed;left:10px;right:10px;bottom:14px;z-index:99999;' +
+          'background:#2a1220;color:#ffd9e2;border:1px solid #ff4d6d;border-radius:14px;' +
+          'padding:10px 14px;font:14px/1.5 system-ui,-apple-system,sans-serif;text-align:center;' +
+          'box-shadow:0 8px 28px rgba(0,0,0,.5)';
+        document.body.appendChild(t);
+      }
+      t.textContent = 'حصلت مشكلة صغيرة — اقفل اللعبة وافتحها تاني';
+      t.style.display = 'block';
+      setTimeout(function () { t.style.display = 'none'; }, 6000);
+    } catch (e) {}
+  }
+  window.addEventListener('error', show, true);
+  window.addEventListener('unhandledrejection', show);
+})();
+</script>
+<script>
   window.onerror = function(m,s,l,c){
     var d=document.getElementById('err'); d.style.display='block';
     d.textContent += m+' @'+l+':'+c+'\n'; return false;
