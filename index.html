@@ -1532,7 +1532,9 @@ function startGame(mode) {
   S.aim = false;
   S.pvp = (mode === 'pvp' || mode === 'coop');
   S.coop = (mode === 'coop');
-  $('menu').classList.remove('on'); $('over').classList.remove('on'); $('paused').classList.remove('on');
+  var _scr = document.querySelectorAll('.screen');
+  for (var _i = 0; _i < _scr.length; _i++) _scr[_i].classList.remove('on');
+  $('over').classList.remove('on'); $('paused').classList.remove('on');
   el.hud.classList.add('on');
   el.fire.classList.add('on'); el.shield.classList.add('on'); el.skinbtn.classList.add('on');
   lastHud = { hp: -1, score: -1, wave: -1, en: -1 };
@@ -1776,10 +1778,17 @@ function applyPerf(level) {
 })();
 
 /* ---------------- menu buttons ---------------- */
-$('startBtn').addEventListener('click', function () { audioInit(); startGame(); });
+$('startBtn').addEventListener('click', function () {
+  audioInit();
+  var m = (window.PVP && window.PVP.mode3) || 'solo';
+  if (m === 'solo') { startGame('solo'); return; }
+  if (window.go) window.go('room');
+});
 $('againBtn').addEventListener('click', function () { startGame(); });
 $('menuBtn').addEventListener('click', function () {
-  $('over').classList.remove('on'); $('menu').classList.add('on'); S.mode = 'menu';
+  $('over').classList.remove('on');
+  if (window.go) window.go('home'); else $('menu').classList.add('on');
+  S.mode = 'menu';
   if (window.LOBBY) LOBBY.open();
 });
 $('resumeBtn').addEventListener('click', function () { pauseGame(false); });
@@ -2792,9 +2801,9 @@ function wire() {
       e.stopPropagation();
       var md2 = this.getAttribute('data-mode');
       for (var j = 0; j < mrow.length; j++) mrow[j].classList.toggle('sel', mrow[j] === this);
-      if (md2 === 'solo') { if (H.startGame) { H.startGame('solo'); } return; }
       P.mode3 = md2;
-      if (md2 === 'bomb' && P.teamSize === 0) P.teamSize = 0;
+      var sb2 = document.getElementById('startBtn');
+      if (sb2) sb2.textContent = (md2 === 'solo') ? 'ابدأ لوحدك' : 'روح للغرفة';
       if (md2 === 'bomb') { P.bomb = { state: 'idle', timer: 0, by: null }; }
       var tr = document.getElementById('teamrow');
       if (tr) tr.classList.toggle('hidden', P.mode3 !== 'teams');
