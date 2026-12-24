@@ -137,6 +137,21 @@
   #reqbtns button{padding:9px 20px;border-radius:10px;font:700 14px/1 inherit;border:none;
     background:linear-gradient(135deg,#00e5ff,#5cffc0);color:#04121a}
   #reqbtns #reqNo{background:transparent;border:1px solid rgba(255,90,90,.6);color:#ffb4b4}
+  #coinsChip{color:#ffd166;font-size:12px;margin-inline-start:6px}
+  #shopOpen{padding:5px 12px;font-size:12px;margin-inline-start:6px}
+  #shopPanel{display:none;width:300px;max-width:92vw;background:rgba(6,14,22,.97);
+    border:1px solid rgba(255,209,102,.45);border-radius:14px;padding:12px;pointer-events:auto}
+  #shopPanel.on{display:block}
+  #shopPanel .vrow{display:flex;justify-content:space-between;font-size:13px;color:#ffe6b8;margin-bottom:8px}
+  .shopItem{display:flex;align-items:center;gap:8px;padding:8px;border-radius:10px;
+    background:rgba(255,255,255,.05);margin-bottom:7px}
+  .shopItem .si-n{flex:1;font-size:13px;color:#eafcff}
+  .shopItem .si-p{font-size:12px;color:#ffd166}
+  .shopItem button{padding:7px 12px;border-radius:8px;border:none;font:700 12px/1 inherit;
+    background:linear-gradient(135deg,#00e5ff,#5cffc0);color:#04121a}
+  .shopItem button.owned{background:transparent;border:1px solid rgba(92,255,154,.5);color:#5cff9a}
+  .shopItem button.locked{background:transparent;border:1px solid rgba(255,255,255,.2);color:#8fb6c4}
+  #shopClose{width:100%;padding:8px;border-radius:9px;border:none;background:rgba(255,209,102,.2);color:#ffe6b8;font:600 13px/1 inherit}
   #perfrow,#perfrow2{display:flex;gap:8px;pointer-events:auto}
   #perfrow .btn.sel,#perfrow2 .btn.sel{background:linear-gradient(135deg,#00e5ff,#5cffc0);color:#04121a;border-color:transparent}
   #lanrow{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;pointer-events:auto}
@@ -173,6 +188,7 @@
   .sk.sel{border-color:#00e5ff;box-shadow:0 0 14px rgba(0,229,255,.55);background:rgba(0,229,255,.12)}
   .sk svg{width:54px;height:36px}
   .sk .nm{position:absolute;bottom:-13px;font-size:9px;color:#8fb6c4}
+  .sk.lock{opacity:.55}
   .sk.up{flex-direction:column;gap:1px;font-size:9px;color:#ffd9a0;border-style:dashed}
   .sk img{width:100%;height:100%;object-fit:contain;border-radius:11px}
   #big{font-size:40px;font-weight:900;color:#eafcff;text-shadow:0 0 20px rgba(0,229,255,.7)}
@@ -251,8 +267,13 @@
       الكاميرا هي الحلبة. بصّ حوالينك بالجهاز أو اسحب بإصبعك،<br>
       <b>العدو</b> بيبان فوق الصورة — صوّب عليه واضرب.
     </div>
-    <div class="sect">سلاحك</div>
+    <div class="sect">سلاحك <span id="coinsChip">🪙 0</span> <button class="btn ghost small" id="shopOpen">المتجر</button></div>
     <div id="skins"></div>
+    <div id="shopPanel">
+      <div class="vrow"><b>المتجر</b><span id="shopCoins">🪙 0</span></div>
+      <div id="shopList"></div>
+      <button id="shopClose">قفل</button>
+    </div>
     <button class="btn" id="startBtn">العب لوحدك</button>
     <div class="sect">جودة الأداء</div>
     <div id="perfrow">
@@ -467,6 +488,66 @@ var SFX = {
   block: function () { tone(900, 300, 0.16, 'triangle', 0.18); noise(0.12, 0.12, 2600); },
   over: function () { tone(340, 60, 0.9, 'sawtooth', 0.2); }
 };
+
+/* ---------------- coins + shop ---------------- */
+var ECON = { coins: 0, owned: { pistol: true } };
+var PRICES = { pistol: 0, rifle: 400, sniper: 900 };
+function loadEcon() {
+  try {
+    var c = parseInt(localStorage.getItem('havoc_coins') || '0', 10);
+    ECON.coins = isNaN(c) ? 0 : c;
+    var o = JSON.parse(localStorage.getItem('havoc_owned') || '{"pistol":true}');
+    if (o && typeof o === 'object') ECON.owned = o;
+  } catch (e) {}
+  if (!ECON.owned.pistol) ECON.owned.pistol = true;
+}
+function saveEcon() {
+  try {
+    localStorage.setItem('havoc_coins', String(ECON.coins));
+    localStorage.setItem('havoc_owned', JSON.stringify(ECON.owned));
+  } catch (e) {}
+  paintCoins();
+}
+function addCoins(n) {
+  ECON.coins = Math.max(0, ECON.coins + n);
+  saveEcon();
+}
+function paintCoins() {
+  var a = $('coinsChip'), b = $('shopCoins');
+  if (a) a.textContent = '🪙 ' + ECON.coins;
+  if (b) b.textContent = '🪙 ' + ECON.coins;
+}
+function renderShop() {
+  var box = $('shopList');
+  if (!box) return;
+  box.innerHTML = '';
+  for (var i = 0; i < WEAPONS.length; i++) {
+    (function (idx) {
+      var w = WEAPONS[idx], owned = !!ECON.owned[w.id], price = PRICES[w.id] || 0;
+      var row = document.createElement('div');
+      row.className = 'shopItem';
+      row.innerHTML = '<span class="si-n">' + w.name + '</span>' +
+        '<span class="si-p">' + (owned ? 'معاك' : (price ? '🪙 ' + price : 'مجاني')) + '</span>';
+      var b = document.createElement('button');
+      if (owned) { b.className = 'owned'; b.textContent = (S.skin === idx ? 'مختار' : 'استخدم'); }
+      else if (ECON.coins >= price) { b.textContent = 'اشتري'; }
+      else { b.className = 'locked'; b.textContent = 'مش كفاية'; }
+      b.addEventListener('click', function () {
+        if (!ECON.owned[w.id]) {
+          if (ECON.coins < price) { feed('محتاج 🪙 ' + price); return; }
+          ECON.coins -= price; ECON.owned[w.id] = true; saveEcon();
+          feed('اشتريت ' + w.name);
+          SFX.hit();
+        }
+        pickSkin(idx);
+        renderShop();
+        buildSkinUI();
+      });
+      row.appendChild(b);
+      box.appendChild(row);
+    })(i);
+  }
+}
 
 /* ---------------- weapon skins (all original, built from primitives) ---------------- */
 var WEAPONS = [
@@ -883,7 +964,7 @@ function damageEnemy(en, dmg) {
   en.flashT = 0.08;
   burst(polarPos(en.b, en.e, en.d, new V3()), 0xffffff, 3);
   if (en.hp <= 0) {
-    S.score += en.T.score; S.kills++;
+    S.score += en.T.score; S.kills++; addCoins(en.type === 'heavy' ? 18 : 10);
     burst(polarPos(en.b, en.e, en.d, new V3()), en.T.col, 12);
     SFX.kill(); hitmark(true);
     feed(en.type === 'heavy' ? 'تدمير ثقيل +' + en.T.score : 'إصابة قاتلة +' + en.T.score);
@@ -1035,8 +1116,9 @@ function buildSkinUI() {
   for (var i = 0; i < WEAPONS.length; i++) {
     (function (idx) {
       var d = document.createElement('div');
-      d.className = 'sk' + (idx === S.skin ? ' sel' : '');
-      d.innerHTML = ICONS[idx] + '<span class="nm">' + WEAPONS[idx].name + '</span>';
+      var owned = !!ECON.owned[WEAPONS[idx].id];
+      d.className = 'sk' + (idx === S.skin ? ' sel' : '') + (owned ? '' : ' lock');
+      d.innerHTML = ICONS[idx] + '<span class="nm">' + (owned ? WEAPONS[idx].name : '🔒 ' + WEAPONS[idx].name) + '</span>';
       d.addEventListener('click', function () { pickSkin(idx); });
       skinsEl.appendChild(d);
     })(i);
@@ -1055,6 +1137,12 @@ function buildSkinUI() {
   skinsEl.appendChild(up);
 }
 function pickSkin(i) {
+  if (i < WEAPONS.length && !ECON.owned[WEAPONS[i].id]) {
+    feed('السلاح ده في المتجر');
+    renderShop();
+    var sp = $('shopPanel'); if (sp) sp.classList.add('on');
+    return;
+  }
   if (i === 3) {
     var saved = null;
     try { saved = localStorage.getItem('havoc_gun'); } catch (e) {}
@@ -1233,7 +1321,7 @@ function loop(ts) {
         else S.waveState = 'fight';
       }
     } else if (S.waveState === 'fight' && enemies.length === 0) {
-      S.score += 60 * S.wave;
+      S.score += 60 * S.wave; addCoins(25);
       feed('الموجة خلصت +' + (60 * S.wave));
       S.waveState = 'idle'; S.waveT = 2.4;
     }
@@ -1292,7 +1380,10 @@ function boot() {
   gunBase.copy(gunRoot.position);
   startFeed();
   initOrientation();
+  loadEcon(); paintCoins(); renderShop();
   makeUploader();
+  var so = $('shopOpen'); if (so) so.addEventListener('click', function () { renderShop(); $('shopPanel').classList.add('on'); });
+  var sc = $('shopClose'); if (sc) sc.addEventListener('click', function () { $('shopPanel').classList.remove('on'); });
   var sk = 0, g = null;
   try { sk = parseInt(localStorage.getItem('havoc_skin') || '0', 10); g = localStorage.getItem('havoc_gun'); } catch (e) {}
   S.skin = isNaN(sk) ? 0 : sk;
@@ -1305,7 +1396,8 @@ function boot() {
   window.__H = { S: S, ORI: ORI, camera: camera, gunRoot: gunRoot, enemies: enemies, bolts: bolts,
     scene: scene, renderer: renderer, startGame: startGame, fire: fire, SKINS: SKINS,
     glow: glow, tracer: tracer, SFX: SFX, WEAPONS: WEAPONS, feed: feed, banner: banner, hitmark: hitmark,
-    damageFlash: damageFlash, el: el, burstList: parts, tick: loop, pickSkin: pickSkin, SFXBUF: SFXBUF };
+    damageFlash: damageFlash, el: el, burstList: parts, tick: loop, pickSkin: pickSkin, SFXBUF: SFXBUF,
+    addCoins: addCoins, ECON: ECON, renderShop: renderShop };
   requestAnimationFrame(loop);
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
   document.addEventListener('dblclick', function (e) { e.preventDefault(); });
@@ -1798,6 +1890,7 @@ P.shoot = function () {
   if (best) {
     H.SFX.hit();
     H.hitmark(false);
+    if (H.addCoins) H.addCoins(3);
     burstAt(best.pos, COLORS[0]);
     var W = H.WEAPONS[H.S.skin] || H.WEAPONS[0];
     if (P.host) hit(best.id, P.id, W.dmg);
