@@ -154,6 +154,11 @@
   #shopClose{width:100%;padding:8px;border-radius:9px;border:none;background:rgba(255,209,102,.2);color:#ffe6b8;font:600 13px/1 inherit}
   #perfrow,#perfrow2{display:flex;gap:8px;pointer-events:auto}
   #perfrow .btn.sel,#perfrow2 .btn.sel{background:linear-gradient(135deg,#00e5ff,#5cffc0);color:#04121a;border-color:transparent}
+  #moderow{display:flex;gap:8px;pointer-events:auto}
+  #trow{display:flex;gap:7px;pointer-events:auto;flex-wrap:wrap}
+  #trow .btn{padding:9px 12px;font-size:14px}
+  #trow .btn.sel{background:linear-gradient(135deg,#00e5ff,#5cffc0);color:#04121a;border-color:transparent}
+  #moderow .btn.sel{background:linear-gradient(135deg,#00e5ff,#5cffc0);color:#04121a;border-color:transparent}
   #lanrow{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;pointer-events:auto}
   #lanAddr{width:150px;padding:9px 8px;border-radius:9px;border:1px solid rgba(0,229,255,.35);
     background:rgba(255,255,255,.06);color:#eafcff;font:600 13px/1 monospace;text-align:center}
@@ -280,6 +285,22 @@
       <button class="btn ghost small" data-perf="low">منخفض</button>
       <button class="btn ghost small" data-perf="med">متوسط</button>
       <button class="btn ghost small" data-perf="high">عالي</button>
+    </div>
+    <div class="sect">نوع اللعب</div>
+    <div id="moderow">
+      <button class="btn ghost small sel" data-mode="ffa">مواجهة</button>
+      <button class="btn ghost small" data-mode="teams">فرق ٤×٤</button>
+      <button class="btn ghost small" data-mode="coop">تعاوني</button>
+    </div>
+    <div id="teamrow" class="hidden">
+      <div class="sect">تقسيم الفرق</div>
+      <div id="trow">
+        <button class="btn ghost small" data-ts="1">١×١</button>
+        <button class="btn ghost small sel" data-ts="0">تلقائي</button>
+        <button class="btn ghost small" data-ts="2">٢×٢</button>
+        <button class="btn ghost small" data-ts="3">٣×٣</button>
+        <button class="btn ghost small" data-ts="4">٤×٤</button>
+      </div>
     </div>
     <div class="sect">أونلاين مع صحابك</div>
     <div id="roomrow">
@@ -759,6 +780,7 @@ var sphGeo = new THREE.SphereGeometry(1, 8, 6);
 var ringGeo = new THREE.TorusGeometry(1, 0.055, 4, 14);
 var boltGeo = new THREE.SphereGeometry(0.16, 6, 5);
 
+var enemySeq = 0;
 function makeEnemy(type, bearing, dist) {
   var T = TYPES[type], g = new THREE.Group();
   var body = new THREE.Mesh(octGeo, new THREE.MeshBasicMaterial({ color: T.col }));
@@ -772,7 +794,7 @@ function makeEnemy(type, bearing, dist) {
   return {
     g: g, body: body, eye: eye, ring: ring, halo: halo, type: type, T: T,
     b: bearing, e: 0.05 + Math.random() * 0.12, d: dist, baseE: 0.05 + Math.random() * 0.12,
-    hp: T.hp, maxhp: T.hp, state: 'approach', t: 0, phase: Math.random() * TAU,
+    hp: T.hp, maxhp: T.hp, state: 'approach', t: 0, phase: Math.random() * TAU, id: ++enemySeq,
     drift: (Math.random() < 0.5 ? -1 : 1) * (0.15 + Math.random() * 0.2)
   };
 }
@@ -1008,7 +1030,8 @@ function startGame(mode) {
   S.mode = 'play'; S.hp = S.maxhp; S.score = 0; S.wave = 0; S.kills = 0; S.shots = 0; S.hits = 0;
   S.energy = 100; S.mag = (WEAPONS[S.skin] || WEAPONS[0]).mag; S.reloadT = 0; S.shieldT = 0; S.shieldCd = 0; S.sinceHit = 99; S.shake = 0;
   S.waveState = 'idle'; S.waveT = 0.8;
-  S.pvp = (mode === 'pvp');
+  S.pvp = (mode === 'pvp' || mode === 'coop');
+  S.coop = (mode === 'coop');
   $('menu').classList.remove('on'); $('over').classList.remove('on'); $('paused').classList.remove('on');
   el.hud.classList.add('on');
   el.fire.classList.add('on'); el.shield.classList.add('on'); el.skinbtn.classList.add('on');
@@ -1018,16 +1041,21 @@ function startGame(mode) {
   SFX.wave();
   if (S.pvp && window.PVP) PVP.begin();
 }
+function coopPlayers() {
+  var n = (S.coop && window.PVP && PVP.order) ? PVP.order.length : 1;
+  return Math.max(1, Math.min(8, n));
+}
 function nextWave() {
   S.wave++;
-  S.spawnLeft = 3 + Math.round(S.wave * 1.4);
+  var pl = coopPlayers();
+  S.spawnLeft = Math.round((3 + S.wave * 1.4) * (0.6 + 0.4 * pl));
   S.spawnT = 0.4;
   S.waveState = 'spawning';
   banner('الموجة ' + S.wave, 1500);
   SFX.wave();
 }
 function spawnOne() {
-  var cap = S.wave < 3 ? 3 : 4;
+  var cap = (S.wave < 3 ? 3 : 4) + (coopPlayers() - 1);
   if (enemies.length >= cap) return;
   var heavyChance = Math.min(0.45, 0.05 + S.wave * 0.06);
   var type = Math.random() < heavyChance ? 'heavy' : 'scout';
@@ -1273,6 +1301,33 @@ function updateEnemies(dt) {
   }
 }
 
+function stepBots(dt) {
+  updateEnemies(dt);
+
+  for (var i = bolts.length - 1; i >= 0; i--) {
+    var b = bolts[i];
+    b.mesh.position.addScaledVector(b.v, dt);
+    b.t += dt;
+    if (b.mesh.position.length() < 1.3) { hurt(b.dmg); killBolt(b); }
+    else if (b.t > 4) killBolt(b);
+  }
+
+  if (S.waveState === 'idle') {
+    S.waveT -= dt;
+    if (S.waveT <= 0) nextWave();
+  } else if (S.waveState === 'spawning') {
+    S.spawnT -= dt;
+    if (S.spawnT <= 0) {
+      if (S.spawnLeft > 0) { spawnOne(); S.spawnT = Math.max(0.55, 1.5 - S.wave * 0.05); }
+      else S.waveState = 'fight';
+    }
+  } else if (S.waveState === 'fight' && enemies.length === 0) {
+    S.score += 60 * S.wave; addCoins(25);
+    feed('الموجة خلصت +' + (60 * S.wave));
+    S.waveState = 'idle'; S.waveT = 2.4;
+  }
+}
+
 var lastT = performance.now(), frameAcc = 0, frameN = 0, quality = DPR;
 function loop(ts) {
   requestAnimationFrame(loop);
@@ -1300,31 +1355,11 @@ function loop(ts) {
       if (S.reloadT <= 0) { S.reloadT = 0; S.mag = (WEAPONS[S.skin] || WEAPONS[0]).mag; SFX.hit(); }
     }
 
-    if (S.pvp) { if (window.PVP) PVP.tick(dt); } else {
-    updateEnemies(dt);
-
-    for (var i = bolts.length - 1; i >= 0; i--) {
-      var b = bolts[i];
-      b.mesh.position.addScaledVector(b.v, dt);
-      b.t += dt;
-      if (b.mesh.position.length() < 1.3) { hurt(b.dmg); killBolt(b); }
-      else if (b.t > 4) killBolt(b);
-    }
-
-    if (S.waveState === 'idle') {
-      S.waveT -= dt;
-      if (S.waveT <= 0) nextWave();
-    } else if (S.waveState === 'spawning') {
-      S.spawnT -= dt;
-      if (S.spawnT <= 0) {
-        if (S.spawnLeft > 0) { spawnOne(); S.spawnT = Math.max(0.55, 1.5 - S.wave * 0.05); }
-        else S.waveState = 'fight';
-      }
-    } else if (S.waveState === 'fight' && enemies.length === 0) {
-      S.score += 60 * S.wave; addCoins(25);
-      feed('الموجة خلصت +' + (60 * S.wave));
-      S.waveState = 'idle'; S.waveT = 2.4;
-    }
+    if (S.pvp) {
+      if (window.PVP) PVP.tick(dt);
+      if (S.coop) { if (!window.PVP || PVP.host) stepBots(dt); }
+    } else {
+      stepBots(dt);
     }
   }
 
@@ -1394,10 +1429,10 @@ function boot() {
   el.wname.textContent = S.skin === 3 ? 'سلاحك' : WEAPONS[S.skin].name;
   buildSkinUI();
   window.__H = { S: S, ORI: ORI, camera: camera, gunRoot: gunRoot, enemies: enemies, bolts: bolts,
-    scene: scene, renderer: renderer, startGame: startGame, fire: fire, SKINS: SKINS,
+    scene: scene, renderer: renderer, startGame: startGame, fire: fire, SKINS: SKINS, enemiesRef: enemies,
     glow: glow, tracer: tracer, SFX: SFX, WEAPONS: WEAPONS, feed: feed, banner: banner, hitmark: hitmark,
     damageFlash: damageFlash, el: el, burstList: parts, tick: loop, pickSkin: pickSkin, SFXBUF: SFXBUF,
-    addCoins: addCoins, ECON: ECON, renderShop: renderShop };
+    addCoins: addCoins, ECON: ECON, renderShop: renderShop, damageEnemy: damageEnemy, hurt: hurt };
   requestAnimationFrame(loop);
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
   document.addEventListener('dblclick', function (e) { e.preventDefault(); });
@@ -1430,7 +1465,7 @@ var P = {
   active: false, code: '', host: false, id: '', name: '',
   peer: null, conns: {}, players: {}, order: [], avatars: {}, pending: {}, mode: 'online', ws: null, hostId: '',
   myX: 0, myZ: 0, mv: 0, sendT: 0, hp: 100, score: 0, color: 0,
-  joined: false
+  joined: false, mode3: 'ffa', myTeam: 0, enemies: {}, tEnemy: 0, teamSize: 0
 };
 window.PVP = P;
 
@@ -1481,6 +1516,41 @@ function killAvatar(a) {
   a.g.traverse(function (o) { if (o.material) o.material.dispose(); });
 }
 
+/* ---------- co-op enemy proxies (drawn from the host's state) ---------- */
+function makeProxy(heavy) {
+  var col = heavy ? 0xff9a3b : 0xff3b6b;
+  var g = new T.Group();
+  var body = new T.Mesh(new T.OctahedronGeometry(1, 0), new T.MeshBasicMaterial({ color: col }));
+  body.scale.setScalar(heavy ? 0.55 : 0.36);
+  var ring = new T.Mesh(new T.TorusGeometry(1, 0.055, 4, 14), new T.MeshBasicMaterial({ color: 0xff7ba8, transparent: true, opacity: 0.8 }));
+  ring.scale.setScalar((heavy ? 0.55 : 0.36) * 1.5);
+  ring.rotation.x = Math.PI / 2.2;
+  var halo = H.glow(col, (heavy ? 0.55 : 0.36) * 2.3, 0.3);
+  g.add(body, ring, halo);
+  H.scene.add(g);
+  return { g: g, ring: ring, heavy: heavy };
+}
+function killProxy(pr) {
+  H.scene.remove(pr.g);
+  pr.g.traverse(function (o) { if (o.material) o.material.dispose(); });
+}
+function syncEnemies(list) {
+  var seen = {};
+  for (var i = 0; i < list.length; i++) {
+    var a = list[i], id = a[0];
+    seen[id] = 1;
+    var pr = P.enemies[id];
+    if (!pr) pr = P.enemies[id] = makeProxy(a[5] === 1);
+    pr.b = a[1]; pr.e = a[2]; pr.d = a[3]; pr.hp = a[4];
+  }
+  for (var k in P.enemies) if (!seen[k]) { killProxy(P.enemies[k]); delete P.enemies[k]; }
+}
+function findEnemy(id) {
+  var list = H.enemiesRef || [];
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return null;
+}
+
 /* ---------- helpers ---------- */
 function code4() {
   var A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
@@ -1496,7 +1566,9 @@ function badge() {
   if (!b) return;
   if (!P.active) { b.classList.remove('on'); return; }
   b.classList.add('on');
-  b.textContent = 'غرفة ' + P.code + ' · ' + (P.order.length) + ' لاعب';
+  var md = P.mode3 === 'coop' ? 'تعاوني' : (P.mode3 === 'teams' ? 'فرق' : 'مواجهة');
+  var tm = (P.mode3 === 'teams') ? (' · ' + (P.myTeam === 0 ? 'فريق أ' : 'فريق ب')) : '';
+  b.textContent = 'غرفة ' + P.code + ' · ' + md + ' · ' + (P.order.length) + ' لاعب' + tm;
 }
 function relBearing(tx, tz) {
   var dx = tx - P.myX, dz = tz - P.myZ;
@@ -1541,11 +1613,12 @@ function onWsData(d) {
     if (d.t === 's') { var p = P.players[d.f]; if (p) { p.x = d.x; p.z = d.z; p.h = d.h; } return; }
     if (d.t === 'sh') { hit(d.tg, d.f, d.dm); return; }
     if (d.t === 'rtc' || d.t === 'ice') { if (window.VOICE) VOICE.onSignal(d.f || '', d); return; }
+    if (d.t === 'eh') { var e = findEnemy(d.tg); if (e && H.damageEnemy) H.damageEnemy(e, d.dm); return; }
     return;
   }
   if (d.to && d.to !== P.id) return;
   if (d.t === 'rtc' || d.t === 'ice') { if (window.VOICE) VOICE.onSignal(d.f || 'host', d); return; }
-  if (d.t === 'ok') { P.joined = true; beginPlay(); msg('دخلت الغرفة'); return; }
+  if (d.t === 'ok') { P.joined = true; if (d.m) P.mode3 = d.m; if (typeof d.tm === 'number') P.myTeam = d.tm; beginPlay(); msg('دخلت الغرفة'); return; }
   if (d.t === 'no') { msg('صاحب الغرفة رفض الدخول'); return; }
   if (d.t === 'x') { msg('الغرفة اتملت (٨ لاعبين)'); return; }
   if (d.t === 'w') { clientData(d); return; }
@@ -1607,7 +1680,7 @@ P.join = function (code) {
 
 function hostReady() {
   var p = P.peer;   // null in LAN mode (the local relay carries the room)
-  P.players[P.id] = { i: P.id, n: 'أنت', c: 0, x: 0, z: 0, h: 0, hp: 100, sc: 0 };
+  P.players[P.id] = { i: P.id, n: 'أنت', c: 0, x: 0, z: 0, h: 0, hp: 100, sc: 0, tm: 0 };
   P.order = [P.id];
   if (p) p.on('connection', function (conn) {
     if (P.order.length >= 8) {
@@ -1646,7 +1719,7 @@ function startClient(code) {
       msg('مستني موافقة صاحب الغرفة…');
     });
     conn.on('data', function (d) {
-      if (d.t === 'ok') { P.joined = true; beginPlay(); msg('دخلت الغرفة ' + P.code); return; }
+      if (d.t === 'ok') { P.joined = true; if (d.m) P.mode3 = d.m; if (typeof d.tm === 'number') P.myTeam = d.tm; beginPlay(); msg('دخلت الغرفة ' + P.code); return; }
       if (d.t === 'no') { msg('صاحب الغرفة رفض الدخول'); try { conn.close(); } catch (e) {} return; }
       if (d.t === 'x') { msg('الغرفة اتملت (٨ لاعبين)'); return; }
       clientData(d);
@@ -1660,10 +1733,24 @@ function startClient(code) {
   });
 }
 
+function assignTeams() {
+  if (P.mode3 !== 'teams') return;
+  var sz = P.teamSize || Math.max(1, Math.ceil(P.order.length / 2));
+  for (var i = 0; i < P.order.length; i++) {
+    var q = P.players[P.order[i]];
+    if (q) q.tm = Math.min(1, Math.floor(i / sz));
+  }
+  if (P.players[P.id]) P.myTeam = P.players[P.id].tm;
+  badge();
+}
+
 function addPlayer(peer, name) {
   var idx = P.order.length % COLORS.length;
+  var n0 = P.order.length;
+  var sz = P.teamSize || Math.max(1, Math.ceil((n0 + 1) / 2));
+  var tm = (P.mode3 === 'teams') ? Math.min(1, Math.floor(n0 / sz)) : 0;
   P.players[peer] = { i: peer, n: name || ('لاعب ' + (P.order.length + 1)), c: idx,
-    x: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8, h: 0, hp: 100, sc: 0 };
+    x: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8, h: 0, hp: 100, sc: 0, tm: tm };
   P.order.push(peer);
   badge();
   if (window.LOBBY) LOBBY.updateHost(P.order.length);
@@ -1682,10 +1769,13 @@ function hostData(from, d) {
 function clientData(d) {
   if (d.t === 'rtc' || d.t === 'ice') { if (window.VOICE) VOICE.onSignal(d.f || 'host', d); return; }
   if (d.t === 'w') {
+    if (d.m) P.mode3 = d.m;
+    if (typeof d.ts === 'number') P.teamSize = d.ts;
+    if (d.e) syncEnemies(d.e);
     for (var i = 0; i < d.p.length; i++) {
       var q = d.p[i];
       P.players[q.i] = q;
-      if (q.i === P.id) { P.hp = q.hp; P.score = q.sc; }
+      if (q.i === P.id) { P.hp = q.hp; P.score = q.sc; P.myTeam = q.tm || 0; }
     }
     P.order = d.p.map(function (q) { return q.i; });
     badge();
@@ -1697,6 +1787,7 @@ function clientData(d) {
 function hit(targetId, shooterId, dmg) {
   var t = P.players[targetId], s = P.players[shooterId];
   if (!t) return;
+  if (P.mode3 === 'teams' && (t.tm || 0) === (s ? (s.tm || 0) : 0)) return;
   t.hp -= dmg;
   if (t.hp <= 0) {
     t.hp = 100;
@@ -1713,9 +1804,17 @@ function broadcast() {
   var arr = [];
   for (var i = 0; i < P.order.length; i++) {
     var q = P.players[P.order[i]];
-    if (q) arr.push({ i: q.i, n: q.n, c: q.c, x: +q.x.toFixed(2), z: +q.z.toFixed(2), h: +q.h.toFixed(2), hp: Math.round(q.hp), sc: q.sc });
+    if (q) arr.push({ i: q.i, n: q.n, c: q.c, x: +q.x.toFixed(2), z: +q.z.toFixed(2), h: +q.h.toFixed(2), hp: Math.round(q.hp), sc: q.sc, tm: q.tm || 0 });
   }
-  var packet = { t: 'w', p: arr };
+  var packet = { t: 'w', p: arr, m: P.mode3, ts: P.teamSize };
+  if (P.mode3 === 'coop' && H.enemiesRef) {
+    var en = [];
+    for (var j = 0; j < H.enemiesRef.length; j++) {
+      var e = H.enemiesRef[j];
+      en.push([e.id, +e.b.toFixed(2), +e.e.toFixed(2), +e.d.toFixed(1), Math.round(e.hp), e.type === 'heavy' ? 1 : 0, e.state === 'charge' ? 1 : 0]);
+    }
+    packet.e = en;
+  }
   P.broadcast(packet);
 }
 
@@ -1738,7 +1837,7 @@ function answerReq(ok) {
     if (ok) {
       if (P.mode === 'online' && ent.conn) P.conns[peer] = ent.conn;
       addPlayer(peer, ent.name);
-      P.sendTo(peer, { t: 'ok' });
+      P.sendTo(peer, { t: 'ok', m: P.mode3, tm: P.players[peer] ? P.players[peer].tm : 0 });
     } else {
       P.sendTo(peer, { t: 'no' });
       if (P.mode === 'online' && ent.conn) setTimeout(function () { try { ent.conn.close(); } catch (e) {} }, 400);
@@ -1757,7 +1856,7 @@ function beginPlay() {
   P.active = true;
   P.myX = 0; P.myZ = 0; P.mv = 0;
   H.S.pvp = true;
-  H.startGame('pvp');
+  H.startGame(P.mode3 === 'coop' ? 'coop' : 'pvp');
   badge();
   document.getElementById('movepad').classList.add('on');
   var mb = document.getElementById('micBtn'); if (mb) mb.classList.add('on');
@@ -1835,6 +1934,19 @@ P.tick = function (dt) {
     a.ring.rotation.z += dt * 1.6;
     if (a.tag.userData.hp !== q.hp) { a.tag.userData.hp = q.hp; drawTag(a.tag); }
   }
+  if (P.mode3 === 'coop') {
+    for (var ek in P.enemies) {
+      var pr = P.enemies[ek];
+      var pb = Math.max(1.2, Math.min(40, pr.d));
+      pr.g.position.set(Math.sin(pr.b) * pb, Math.sin(pr.e) * pb, -Math.cos(pr.b) * pb);
+      pr.g.lookAt(0, 0, 0);
+      pr.ring.rotation.z += dt * 2.2;
+      if (pr.d < 2.6) {
+        P.tHit = (P.tHit || 0) + dt;
+        if (P.tHit > 1.1) { P.tHit = 0; H.hurt(pr.heavy ? 14 : 8); }
+      }
+    }
+  }
   // drop avatars for players who left
   for (var k in P.avatars) {
     if (P.order.indexOf(k) < 0) { killAvatar(P.avatars[k]); delete P.avatars[k]; }
@@ -1885,8 +1997,30 @@ P.shoot = function () {
     if (dy > 0.4) continue;
     bestT = th; best = { id: id, pos: new V3(px, -0.75, pz) };
   }
+  if (P.mode3 === 'coop') {
+    for (var ek in P.enemies) {
+      var pr = P.enemies[ek];
+      var pd = Math.max(1.2, Math.min(40, pr.d));
+      var pp = new V3(Math.sin(pr.b) * pd, Math.sin(pr.e) * pd, -Math.cos(pr.b) * pd);
+      var oc2 = pp.clone().sub(H.camera.position);
+      var t2 = oc2.dot(dir);
+      if (t2 < 0.6 || t2 > bestT) continue;
+      var d22 = oc2.lengthSq() - t2 * t2;
+      var r2 = (pr.heavy ? 0.55 : 0.36) * 1.75 + 0.15;
+      if (d22 <= r2 * r2) { bestT = t2; best = { enemy: ek, pos: pp }; }
+    }
+  }
   var end = H.camera.position.clone().add(dir.clone().multiplyScalar(Math.min(bestT, 35)));
   H.tracer(from, end, COLORS[0]);
+  if (best && best.enemy) {
+    H.SFX.hit();
+    H.hitmark(false);
+    burstAt(best.pos, 0xff3b6b);
+    var W2 = H.WEAPONS[H.S.skin] || H.WEAPONS[0];
+    if (P.host) { var en2 = findEnemy(best.enemy); if (en2 && H.damageEnemy) H.damageEnemy(en2, W2.dmg); }
+    else wsSend({ t: 'eh', tg: best.enemy, dm: W2.dmg });
+    return;
+  }
   if (best) {
     H.SFX.hit();
     H.hitmark(false);
@@ -1926,6 +2060,27 @@ function wire() {
     var a = document.getElementById('lanAddr'), c = document.getElementById('lanCode');
     P.joinLan(a ? a.value : '', c ? c.value : '');
   });
+  var mrow = document.querySelectorAll('[data-mode]');
+  for (var mi = 0; mi < mrow.length; mi++) {
+    mrow[mi].addEventListener('click', function (e) {
+      e.stopPropagation();
+      P.mode3 = this.getAttribute('data-mode');
+      for (var j = 0; j < mrow.length; j++) mrow[j].classList.toggle('sel', mrow[j] === this);
+      var tr = document.getElementById('teamrow');
+      if (tr) tr.classList.toggle('hidden', P.mode3 !== 'teams');
+      assignTeams();
+    });
+  }
+  var trowBtns = document.querySelectorAll('[data-ts]');
+  for (var ti = 0; ti < trowBtns.length; ti++) {
+    trowBtns[ti].addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (!P.host) { msg('صاحب الغرفة هو اللي يحدد التقسيم'); return; }
+      P.teamSize = parseInt(this.getAttribute('data-ts'), 10) || 0;
+      for (var j = 0; j < trowBtns.length; j++) trowBtns[j].classList.toggle('sel', trowBtns[j] === this);
+      assignTeams();
+    });
+  }
   var ml = document.getElementById('mleft'), mr = document.getElementById('mright');
   function hold(btn, val) {
     if (!btn) return;
