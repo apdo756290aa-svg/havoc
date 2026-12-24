@@ -57,6 +57,8 @@
   #hit .c{height:2px;width:12px;top:15px;left:0}#hit .d{height:2px;width:12px;top:15px;right:0}
   #hit.kill div{background:#ff2fa8;box-shadow:0 0 11px #ff2fa8}
 
+  #err{position:fixed;left:0;bottom:0;right:0;max-height:38%;overflow:auto;background:rgba(60,0,0,.92);
+    color:#ffd9d9;font:10.5px/1.4 monospace;padding:7px;display:none;z-index:99;white-space:pre-wrap}
   #dmg{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .2s;
     background:radial-gradient(ellipse at center,rgba(255,0,60,0) 38%,rgba(255,0,60,.6) 100%)}
   #warn{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .15s;
@@ -325,8 +327,6 @@
   #big{font-size:40px;font-weight:900;color:#eafcff;text-shadow:0 0 20px rgba(0,229,255,.7)}
   #stat{font-size:14px;color:#9fe9ff;line-height:2}
   #camnote{font-size:11px;color:#ffb4a0;max-width:330px;line-height:1.7;display:none}
-  #err{position:fixed;left:0;bottom:0;right:0;max-height:38%;overflow:auto;background:rgba(60,0,0,.92);
-    color:#ffd9d9;font:10.5px/1.4 monospace;padding:7px;display:none;z-index:99;white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -529,7 +529,6 @@
     </div>
   </div>
 </div>
-<div id="err"></div>
 <script>
 (function () {
   var last = 0;
@@ -559,10 +558,14 @@
   window.addEventListener('unhandledrejection', show);
 })();
 </script>
+<div id="err"></div>
 <script>
   window.onerror = function(m,s,l,c){
-    var d=document.getElementById('err'); d.style.display='block';
-    d.textContent += m+' @'+l+':'+c+'\n'; return false;
+    var d=document.getElementById('err');
+    if (!d) return false;
+    d.style.display='block';
+    d.textContent += m+' @'+l+':'+c+'\n';
+    return false;
   };
 </script>
 <script>
@@ -1404,6 +1407,14 @@ var _dir = new V3(), _tmp = new V3(), _from = new V3();
 function camDir() { return _dir.set(0, 0, -1).applyQuaternion(camera.quaternion).normalize(); }
 function gunTip(out) {
   out.set(0, 0, -0.12); gunRoot.localToWorld(out); return out;
+}
+function startReload() {
+  var W = WEAPONS[S.skin] || WEAPONS[0];
+  if (S.mode !== 'play' || S.reloadT > 0) return;
+  if (S.mag >= W.mag) return;
+  S.reloadT = W.reload;
+  if (!playSfx('reload', 0.45, 1.0)) tone(240, 160, 0.12, 'square', 0.08);
+  feed('تعبئة…');
 }
 function fire() {
   if (S.mode !== 'play' || S.fireCd > 0 || S.reloadT > 0) return;
